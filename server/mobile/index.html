@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#111318" />
+  <meta name="description" content="Assista às telas compartilhadas nas salas getScreenShare." />
+  <title>getScreenShare · assistir</title>
+  <link rel="stylesheet" href="/mobile.css" />
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.23.0/dist/livekit-client.umd.js" defer></script>
+  <script src="/mobile.js" defer></script>
+</head>
+<body data-view="lobby" data-active-tab="screen">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="getScreenShare, início">
+      <span class="brand-mark" aria-hidden="true">g</span>
+      <span>getScreenShare</span>
+    </a>
+    <span class="mode-label">visualizador</span>
+  </header>
+
+  <main>
+    <section id="lobby" class="lobby">
+      <div class="intro">
+        <span class="eyebrow"><i></i> SALAS EM TEMPO REAL</span>
+        <h1>Assista de <em>qualquer lugar.</em></h1>
+        <p>Entre na mesma sala do computador para assistir às telas e conversar.</p>
+      </div>
+      <form id="join-form" class="join-card">
+        <label class="field">
+          <span>Seu nome</span>
+          <input id="name" name="name" type="text" maxlength="40" autocomplete="nickname" placeholder="Como podemos te chamar?" required />
+        </label>
+        <label class="field">
+          <span>Sala</span>
+          <input id="room" name="room" type="text" maxlength="64" autocomplete="off" placeholder="Ex.: sala-da-gwen" required />
+        </label>
+        <label class="field">
+          <span>Código de acesso</span>
+          <input id="access-code" name="accessCode" type="password" autocomplete="current-password" placeholder="Código do servidor" required />
+        </label>
+        <p id="join-error" class="error" role="alert" hidden></p>
+        <button id="join-button" class="button primary" type="submit">Entrar para assistir</button>
+        <p class="privacy-note">Este acesso é só para assistir e conversar. A tela do celular não será compartilhada.</p>
+      </form>
+    </section>
+
+    <section id="room-view" class="room-view" hidden>
+      <div class="room-header">
+        <div class="room-title">
+          <span class="eyebrow"><i></i> AO VIVO</span>
+          <h1 id="room-name">Sala</h1>
+        </div>
+        <div class="room-meta">
+          <span id="people-count" class="people-count">1 pessoa</span>
+          <button id="leave-button" class="button quiet" type="button">Sair</button>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Conteúdo da sala">
+        <button class="tab" type="button" data-tab="screen" aria-selected="true">Telas <span id="screen-count">0</span></button>
+        <button class="tab" type="button" data-tab="chat" aria-selected="false">Conversa</button>
+      </nav>
+
+      <div class="room-content">
+        <section id="screen-panel" class="screen-panel" aria-label="Telas compartilhadas">
+          <div id="tiles" class="tiles"></div>
+          <div id="empty-state" class="empty-state">
+            <span class="empty-icon" aria-hidden="true">▣</span>
+            <h2>Ninguém está compartilhando</h2>
+            <p>Quando alguém iniciar uma transmissão no computador, ela aparece aqui.</p>
+          </div>
+          <button id="enable-audio" class="button audio-button" type="button" hidden>Ativar áudio da transmissão</button>
+        </section>
+
+        <section id="chat-panel" class="chat-panel" aria-label="Conversa da sala">
+          <ol id="chat-messages" class="messages" aria-live="polite"></ol>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="400" placeholder="Escreva uma mensagem…" aria-label="Mensagem" autocomplete="off" />
+            <button id="chat-send" class="button primary" type="submit">Enviar</button>
+          </form>
+        </section>
+      </div>
+
+      <p id="connection-status" class="connection-status" role="status">Conectando…</p>
+    </section>
+  </main>
+
+  <div id="audio-sink" class="audio-sink"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
