@@ -59,6 +59,12 @@ A pasta `server/` tem um servidor pequeno que guarda a chave e entrega os tokens
 
 Defina `LIVEKIT_URL`, `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` com as credenciais do seu projeto no LiveKit Cloud, além de um `ACCESS_CODE` longo e difícil de adivinhar. O servidor se recusa a iniciar se `ACCESS_CODE` estiver ausente. Nunca coloque o API Secret no repositório GitHub nem no app dos seus amigos. O servidor limita 30 pedidos por minuto por endereço e só aceita nomes de sala simples.
 
+### Assistir pelo celular
+
+O servidor também entrega um visualizador para celular em `/` (ou `/mobile`). Abra o endereço público do servidor de tokens no navegador do telefone, informe o mesmo nome de sala e código de acesso usados no app desktop e entre. O visualizador pode receber tela e áudio e participar do chat; o token dele não permite publicar vídeo ou áudio. Ele não transmite a tela do telefone.
+
+O Blueprint do Render já inclui a pasta `server/mobile/`; depois de publicar uma nova versão do repositório no serviço, o endereço existente do servidor passa a abrir o visualizador. A primeira carga busca o cliente LiveKit 2.23.0 pelo jsDelivr, então o telefone precisa de internet.
+
 **Nota do plano gratuito:** o Render suspende serviços web gratuitos após 15 minutos sem tráfego e pode levar cerca de um minuto para acordar no próximo pedido. A primeira tentativa de conectar ao app depois desse período pode demorar.
 
 ## Gerar o instalador

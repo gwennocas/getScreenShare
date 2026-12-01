@@ -3,6 +3,8 @@
 require('dotenv').config({ quiet: true });
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { AccessToken } = require('livekit-server-sdk');
 
 const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, ACCESS_CODE } = process.env;
@@ -19,6 +21,13 @@ if (!ACCESS_CODE) {
 }
 
 const ROOM_RE = /^[\p{L}\p{N}_\- ]{1,64}$/u;
+const MOBILE_FILES = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/mobile', ['index.html', 'text/html; charset=utf-8']],
+  ['/mobile/', ['index.html', 'text/html; charset=utf-8']],
+  ['/mobile.css', ['mobile.css', 'text/css; charset=utf-8']],
+  ['/mobile.js', ['mobile.js', 'text/javascript; charset=utf-8']],
+]);
 
 // Limite simples: 30 pedidos por minuto por endereço.
 const hits = new Map();
@@ -80,15 +89,36 @@ const server = http.createServer(async (req, res) => {
   const forwarded = TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const ip = forwarded || req.socket.remoteAddress || 'desconhecido';
 
+  if (req.method === 'GET' && MOBILE_FILES.has(url.pathname)) {
+    const [file, contentType] = MOBILE_FILES.get(url.pathname);
+    try {
+      const body = fs.readFileSync(path.join(__dirname, 'mobile', file));
+      res.writeHead(200, {
+        'content-type': contentType,
+        'cache-control': file === 'index.html' ? 'no-cache' : 'public, max-age=300',
+        'content-security-policy': "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        'referrer-policy': 'strict-origin-when-cross-origin',
+        'x-content-type-options': 'nosniff',
+      });
+      return res.end(body);
+    } catch (err) {
+      console.error('Não foi possível abrir o visualizador mobile:', err);
+      return send(res, 500, { error: 'Visualizador mobile indisponível.' });
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
 
   if (req.method === 'POST' && url.pathname === '/token') {
     if (limited(ip)) return send(res, 429, { error: 'Muitas tentativas. Espere um minuto.' });
     try {
-      const { room, identity, name, accessCode } = await readJson(req);
+      const { room, identity, name, accessCode, role = 'participant' } = await readJson(req);
 
       if (!sameCode(accessCode || '', ACCESS_CODE)) {
         return send(res, 401, { error: 'Código de acesso incorreto.' });
+      }
+      if (role !== 'participant' && role !== 'viewer') {
+        return send(res, 400, { error: 'Tipo de participante inválido.' });
       }
       if (typeof room !== 'string' || !ROOM_RE.test(room)) {
         return send(res, 400, { error: 'Nome de sala inválido.' });
@@ -105,7 +135,13 @@ const server = http.createServer(async (req, res) => {
         name: name || identity,
         ttl: '2h',
       });
-      at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true });
+      at.addGrant({
+        roomJoin: true,
+        room,
+        canPublish: role !== 'viewer',
+        canPublishData: true,
+        canSubscribe: true,
+      });
       return send(res, 200, { token: await at.toJwt(), url: LIVEKIT_URL });
     } catch (err) {
       if (err.status === 413) {
