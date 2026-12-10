@@ -1,6 +1,6 @@
 [package]
 name = "getscreenshare-tauri"
-version = "0.4.6"
+version = "0.4.7"
 edition = "2021"
 
 [build-dependencies]
@@ -16,6 +16,9 @@ semver = "1"
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11", default-features = false, features = ["turn-tls-ring"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"

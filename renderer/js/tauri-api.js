@@ -4,6 +4,7 @@ if (!window.api && window.__TAURI__) {
   const { listen } = window.__TAURI__.event;
   const currentWindow = window.__TAURI__.window.getCurrentWindow();
   let audioListener;
+  let audioErrorListener;
 
   document.body.dataset.shell = 'tauri';
   document.getElementById('topbar').addEventListener('mousedown', (event) => {
@@ -35,17 +36,25 @@ if (!window.api && window.__TAURI__) {
     copyRoomName: (roomName) => navigator.clipboard.writeText(roomName),
     listSources: () => invoke('list_sources'),
     selectSource: (sourceId) => invoke('select_source', { sourceId }),
-    startExcludedAudio: () => invoke('start_excluded_audio'),
-    stopExcludedAudio: () => invoke('stop_excluded_audio'),
-    onExcludedAudioChunk: (callback) => {
-      if (audioListener) void audioListener();
-      audioListener = listen('excluded-audio-chunk', ({ payload }) => {
+    startScreenAudio: () => invoke('start_screen_audio'),
+    stopScreenAudio: () => invoke('stop_screen_audio'),
+    onScreenAudioChunk: async (callback) => {
+      if (audioListener) audioListener();
+      audioListener = await listen('screen-audio-chunk', ({ payload }) => {
         callback(Uint8Array.from(payload).buffer);
       });
     },
-    removeExcludedAudioChunkListener: () => {
-      if (audioListener) void audioListener.then((unlisten) => unlisten());
+    removeScreenAudioChunkListener: () => {
+      if (audioListener) audioListener();
       audioListener = null;
+    },
+    onScreenAudioError: async (callback) => {
+      if (audioErrorListener) audioErrorListener();
+      audioErrorListener = await listen('screen-audio-error', ({ payload }) => callback(payload));
+      return () => {
+        if (audioErrorListener) audioErrorListener();
+        audioErrorListener = null;
+      };
     },
     getToken: (params) => invoke('get_token', { params }),
     loadLegacySettings: () => invoke('load_legacy_settings'),

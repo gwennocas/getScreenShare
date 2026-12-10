@@ -5,7 +5,7 @@ Cada pessoa entra numa sala pelo nome, escolhe uma tela ou janela e os participa
 
 ## Cliente desktop
 
-O cliente Windows usa Tauri. No Linux, o app usa Electron e Chromium para manter o suporte a WebRTC do LiveKit. O WebKitGTK usado pelo Tauri não fornece `RTCPeerConnection` neste ambiente, então o LiveKit recusa a conexão antes de entrar na sala. O cliente Electron já trata captura pelo portal PipeWire no Wayland e pelo seletor de tela no X11. A shell Tauri e a migração do Windows estão em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
+O cliente Windows usa Tauri. O Linux mantém Electron/Chromium como versão estável. Há um caminho experimental de Tauri para Linux: ele usa `tauri-plugin-webrtc`, que fornece uma implementação WebRTC em Rust quando o WebKitGTK não oferece `RTCPeerConnection`, e o seletor de tela usa o portal PipeWire no Wayland. Esse caminho ainda precisa de validação com LiveKit, câmera, captura e distribuição antes de substituir o Electron. A shell Tauri fica em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
 
 Durante o compartilhamento, use **Trocar tela** para escolher outra tela ou janela sem parar a transmissão. Confirme a nova fonte no seletor; o áudio, a câmera e a qualidade atual são mantidos. No Wayland, a escolha acontece no portal do sistema. Se cancelar a escolha ou a nova captura falhar, a fonte atual continua sendo transmitida.
 
@@ -31,7 +31,7 @@ Na primeira execução, configure a URL do servidor de tokens e o código de ace
 | Tela e janela | Seletor do sistema | Seletor do sistema e portal no Wayland |
 | Câmera | Disponível | Disponível |
 | Codificação por GPU | Conforme WebView2, driver e codec | VA-API, conforme Chromium, driver e codec |
-| Áudio do computador com exclusão do Discord | WASAPI, Windows compatível | Indisponível |
+| Áudio do computador | WASAPI com exclusão do Discord | Monitor de saída via PulseAudio/PipeWire |
 | Atualização pelo aplicativo | Disponível | Instalação manual da nova versão |
 
 O seletor de captura Wayland depende do backend de portal correspondente. A captura e a transmissão no Electron ainda devem ser validadas em cada ambiente Wayland e com codificação por GPU.
@@ -40,7 +40,7 @@ O seletor de captura Wayland depende do backend de portal correspondente. A capt
 
 1. Instale Node.js (versão LTS) e rode `npm ci` na raiz do repositório.
 2. No Windows, instale Rust estável, o Tauri CLI e os pré-requisitos de compilação; rode `npm run tauri:dev`.
-3. No Linux, rode `npm run electron:dev`.
+3. No Linux, rode `npm run electron:dev` para o app estável ou `npm run tauri:linux:dev` para experimentar a shell Tauri.
 4. Configure um servidor de tokens conforme as instruções abaixo, ou obtenha a URL e o código de acesso de quem já hospeda um. Informe ambos em **Configurações → Geral → Conexão**.
 
 Para testar a transmissão, abra o app em dois computadores, entre na mesma sala nos dois e compartilhe a tela em um deles. Deixe "Compartilhar o áudio do computador" desmarcado se os computadores reproduzirem o mesmo áudio no ambiente, para evitar retorno.
@@ -69,7 +69,7 @@ O Blueprint do Render já inclui a pasta `server/mobile/`; depois de publicar um
 
 ## Gerar o instalador
 
-Rode `npm run tauri:build` no Windows para gerar o instalador NSIS. No Linux, rode `npm run dist:linux` para gerar o AppImage Electron em `dist/`. Depois de instalar, configure a URL do servidor de tokens e o código de acesso. Nenhum arquivo `.env` é necessário no computador de quem usa o app.
+Rode `npm run tauri:build` no Windows para gerar o instalador NSIS. No Linux, `npm run dist:linux` gera o AppImage Electron estável em `dist/`; `npm run tauri:linux:build` gera um pacote `.deb` experimental para validar a shell Tauri. Depois de instalar, configure a URL do servidor de tokens e o código de acesso. Nenhum arquivo `.env` é necessário no computador de quem usa o app.
 
 ### Atualizar o app
 
@@ -87,7 +87,7 @@ O workflow usa o token automático do GitHub Actions para anexar os pacotes à r
 
 ### Compartilhamento no Wayland
 
-Em uma sessão Wayland, clique em **Compartilhar tela** e depois em **Começar a compartilhar**. Escolha a tela ou janela no seletor do sistema (PipeWire/xdg-desktop-portal). É necessário ter um backend do portal instalado para seu ambiente de desktop. O áudio do computador é desativado no Linux; a captura WASAPI com exclusão do Discord continua disponível no Windows.
+Em uma sessão Wayland, clique em **Compartilhar tela** e depois em **Começar a compartilhar**. Escolha a tela ou janela no seletor do sistema (PipeWire/xdg-desktop-portal). É necessário ter um backend do portal instalado para seu ambiente de desktop.
 
 #### Preparar o portal
 
@@ -108,9 +108,9 @@ journalctl --user -b -u xdg-desktop-portal -u xdg-desktop-portal-hyprland
 
 A mensagem `No such interface org.freedesktop.portal.ScreenCast` indica que o portal não carregou o suporte à captura. Confira o backend instalado e se o ambiente da sessão contém `XDG_CURRENT_DESKTOP` e `WAYLAND_DISPLAY`. Veja também a [documentação de compartilhamento do Hyprland](https://wiki.hypr.land/useful-utilities/screen-sharing/).
 
-### Áudio sem o Discord
+### Áudio do computador
 
-Ao marcar **Compartilhar o áudio do computador**, o app captura os sons do sistema pelo WASAPI, excluindo o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. Se a captura filtrada não iniciar, a tela continua sendo compartilhada sem áudio.
+Ao marcar **Compartilhar o áudio do computador**, no Windows o app captura o loopback pelo WASAPI e exclui o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. No Linux, instale `pulseaudio-utils` e mantenha PulseAudio ou PipeWire com `pipewire-pulse` ativo. O app captura a saída padrão pelo monitor PulseAudio (`parec`). Essa captura inclui todo o som reproduzido na saída padrão, inclusive áudio do Discord e dos participantes da sala; use fones para evitar retorno. Se a captura não iniciar, a tela continua sendo compartilhada sem áudio.
 
 ## Onde mexer na responsividade
 

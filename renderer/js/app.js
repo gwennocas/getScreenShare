@@ -62,9 +62,11 @@ let pickerSources = [];
 let appPlatform = 'unknown';
 let usesWaylandPortal = false;
 let usesSystemPicker = false;
-let excludedAudioContext = null;
-let excludedAudioNode = null;
+let supportsScreenAudio = false;
+let screenAudioContext = null;
+let screenAudioNode = null;
 let excludedAudioTrack = null;
+let screenAudioErrorUnsubscribe = null;
 
 const tiles = new Map();       // identity:source -> { el, video, track, stop }
 const audioByPeer = new Map(); // identity -> { els: [], volume, muted }
@@ -244,13 +246,13 @@ async function leaveRoom() {
   shareGeneration++;
   if (els.picker.open) els.picker.close();
   await stopCamera();
-  await stopExcludedAudioTrack();
+  await stopScreenAudioTrack();
   try { await room.disconnect(); } catch (_) { /* ignora */ }
   // o evento Disconnected faz a limpeza
 }
 
 function cleanupRoom() {
-  void stopExcludedAudioTrack();
+  void stopScreenAudioTrack();
   if (stopOwnStats) { stopOwnStats(); stopOwnStats = null; }
   localShareTrack = null;
   shareGeneration++;
@@ -814,9 +816,9 @@ async function openPicker(mode = 'start') {
   const s = getSettings();
   els.pkQuality.value = s.quality;
   els.pkHint.value = s.hint;
-  els.pkAudio.checked = appPlatform === 'win32' && s.shareAudio;
-  els.pkAudio.disabled = appPlatform !== 'win32';
-  els.pkAudio.closest('label').hidden = appPlatform !== 'win32';
+  els.pkAudio.checked = supportsScreenAudio && s.shareAudio;
+  els.pkAudio.disabled = !supportsScreenAudio;
+  els.pkAudio.closest('label').hidden = !supportsScreenAudio;
   document.querySelector('.picker-opts').hidden = switching;
   els.pickerTitle.textContent = switching ? 'Trocar tela' : 'Escolher o que compartilhar';
   els.pickerDescription.textContent = switching
@@ -909,9 +911,9 @@ function renderSources() {
 }
 
 
-// Recebe PCM float32 estéreo (48 kHz) do WASAPI, monta um MediaStreamTrack e
-// publica-o como ScreenShareAudio no LiveKit. A captura já vem com o Discord excluído.
-async function startExcludedAudioTrack() {
+// Recebe PCM float32 estéreo (48 kHz), monta uma faixa de áudio e publica-a
+// como ScreenShareAudio no LiveKit.
+async function startScreenAudioTrack() {
   if (!room) throw new Error('Você não está conectado à sala.');
   const activeRoom = room;
   const generation = shareGeneration;
@@ -920,13 +922,14 @@ async function startExcludedAudioTrack() {
       throw new Error('A transmissão foi encerrada.');
     }
   };
-  await stopExcludedAudioTrack();
+  await stopScreenAudioTrack();
   ensureCurrent();
 
   const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   let node = null;
   let track = null;
   let published = false;
+  let earlyAudioError = '';
   try {
     await context.audioWorklet.addModule('./js/pcm-audio-worklet.js');
     ensureCurrent();
@@ -938,7 +941,7 @@ async function startExcludedAudioTrack() {
     const destination = context.createMediaStreamDestination();
     node.connect(destination);
 
-    window.api.onExcludedAudioChunk((data) => {
+    await window.api.onScreenAudioChunk((data) => {
       if (!node) return;
       let buffer;
       if (data instanceof ArrayBuffer) {
@@ -951,44 +954,63 @@ async function startExcludedAudioTrack() {
       try { node.port.postMessage(buffer, [buffer]); } catch (_) { /* descarta bloco inválido/atrasado */ }
     });
 
+    if (window.api.onScreenAudioError) {
+      screenAudioErrorUnsubscribe = await window.api.onScreenAudioError((message) => {
+        if (!excludedAudioTrack) {
+          earlyAudioError = message;
+          return;
+        }
+        void stopScreenAudioTrack().then(() => {
+          toast(`A captura de áudio foi interrompida; a tela continua compartilhada. ${friendlyError({ message })}`, { kind: 'warn' });
+        });
+      });
+    }
+
     await context.resume();
     ensureCurrent();
-    await window.api.startExcludedAudio();
+    await window.api.startScreenAudio();
     ensureCurrent();
     track = destination.stream.getAudioTracks()[0];
-    if (!track) throw new Error('Não foi possível criar a faixa de áudio filtrado.');
+    if (!track) throw new Error('Não foi possível criar a faixa de áudio.');
     await activeRoom.localParticipant.publishTrack(track, { source: Track.Source.ScreenShareAudio });
     published = true;
     ensureCurrent();
+    if (earlyAudioError) throw new Error(friendlyError({ message: earlyAudioError }));
 
-    excludedAudioContext = context;
-    excludedAudioNode = node;
+    screenAudioContext = context;
+    screenAudioNode = node;
     excludedAudioTrack = track;
   } catch (err) {
     if (published) {
       try { await activeRoom.localParticipant.unpublishTrack(track, false); } catch (_) { /* sala encerrada */ }
     }
-    window.api.removeExcludedAudioChunkListener();
-    try { await window.api.stopExcludedAudio(); } catch (_) { /* captura pode não ter iniciado */ }
+    window.api.removeScreenAudioChunkListener();
+    if (screenAudioErrorUnsubscribe) screenAudioErrorUnsubscribe();
+    screenAudioErrorUnsubscribe = null;
+    try { await window.api.stopScreenAudio(); } catch (_) { /* captura pode não ter iniciado */ }
     if (track) { try { track.stop(); } catch (_) { /* ignora */ } }
     if (context.state !== 'closed') { try { await context.close(); } catch (_) { /* ignora */ } }
     throw err;
   }
 }
 
-async function stopExcludedAudioTrack() {
+async function stopScreenAudioTrack() {
   // Zera o estado antes do primeiro await para tornar chamadas simultâneas idempotentes.
   const track = excludedAudioTrack;
-  const context = excludedAudioContext;
+  const context = screenAudioContext;
   excludedAudioTrack = null;
-  excludedAudioContext = null;
-  excludedAudioNode = null;
+  screenAudioContext = null;
+  screenAudioNode = null;
 
-  if (window.api && window.api.removeExcludedAudioChunkListener) {
-    window.api.removeExcludedAudioChunkListener();
+  if (window.api && window.api.removeScreenAudioChunkListener) {
+    window.api.removeScreenAudioChunkListener();
   }
-  if (window.api && window.api.stopExcludedAudio) {
-    try { await window.api.stopExcludedAudio(); } catch (_) { /* pode já estar parado */ }
+  if (screenAudioErrorUnsubscribe) {
+    try { screenAudioErrorUnsubscribe(); } catch (_) { /* pode já ter sido removido */ }
+    screenAudioErrorUnsubscribe = null;
+  }
+  if (window.api && window.api.stopScreenAudio) {
+    try { await window.api.stopScreenAudio(); } catch (_) { /* pode já estar parado */ }
   }
   if (track) {
     if (room) {
@@ -1011,7 +1033,7 @@ async function startShare() {
   const s = getSettings();
   const qualityKey = els.pkQuality.value;
   const hint = els.pkHint.value;
-  const withAudio = appPlatform === 'win32' && els.pkAudio.checked;
+  const withAudio = supportsScreenAudio && els.pkAudio.checked;
   const q = QUALITY[qualityKey];
 
   shareBusy = true;
@@ -1027,7 +1049,7 @@ async function startShare() {
     const pub = await activeRoom.localParticipant.setScreenShareEnabled(
       true,
       {
-        audio: false, // áudio WASAPI é publicado separadamente no Windows
+        audio: false, // a faixa de áudio do sistema é publicada separadamente
         contentHint: hint, // 'motion' = fluidez, 'detail' = nitidez
         resolution: { width: q.width, height: q.height, frameRate: q.fps },
         ...(q.width === 0 ? { video: { frameRate: { ideal: q.fps, max: q.fps } } } : {}),
@@ -1054,9 +1076,9 @@ async function startShare() {
     let audioError = '';
     if (withAudio) {
       try {
-        await startExcludedAudioTrack();
+        await startScreenAudioTrack();
       } catch (err) {
-        console.error('Áudio filtrado do Discord desativado:', err);
+        console.error('Áudio do computador desativado:', err);
         audioError = friendlyError(err);
       }
     }
@@ -1077,7 +1099,7 @@ async function startShare() {
     updateGrid();
     renderPeople();
     toast(audioError
-      ? `Tela compartilhada; áudio desativado para evitar loopback. ${audioError}`
+      ? `Tela compartilhada; não foi possível iniciar o áudio. ${audioError}`
       : 'Você está compartilhando a tela', { kind: audioError ? 'warn' : 'ok' });
   } catch (err) {
     console.error(err);
@@ -1191,7 +1213,7 @@ async function stopShare() {
 }
 
 function onShareEnded() {
-  void stopExcludedAudioTrack();
+  void stopScreenAudioTrack();
   if (stopOwnStats) { stopOwnStats(); stopOwnStats = null; }
   if (room && showOwnPreview) removeTile(tileId(room.localParticipant, Track.Source.ScreenShare));
   localShareTrack = null;
@@ -1411,6 +1433,7 @@ function init(importedSettings) {
       appPlatform = info.platform;
       usesWaylandPortal = !!info.isWayland;
       usesSystemPicker = !!info.usesSystemPicker;
+      supportsScreenAudio = info.supportsScreenAudio ?? info.platform === 'win32';
       els.appVersion.textContent = `Versão ${info.version}`;
       if (els.stUpdateVersion) els.stUpdateVersion.textContent = `Versão instalada: ${info.version}`;
     }).catch(() => {});

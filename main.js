@@ -1,6 +1,6 @@
 // Processo principal do Electron: janela, lista de telas, captura e tokens.
 const path = require('path');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const { app, BrowserWindow, ipcMain, desktopCapturer, session, shell, clipboard, Tray, Menu, nativeImage, autoUpdater: nativeUpdater } = require('electron');
@@ -132,7 +132,8 @@ async function downloadUpdate() {
 
 let selectedSourceId = null; // tela/janela escolhida pelo usuário
 let excludedAudioAddon = null;
-let excludedAudioActive = false;
+let screenAudioProcess = null;
+let screenAudioCaptureActive = false;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -176,8 +177,8 @@ function setupDisplayMediaHandler() {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
       const source = isWayland ? sources[0] : sources.find((s) => s.id === selectedSourceId);
       if (!source) return callback(null);
-      // Nunca pedir o loopback do Electron: o áudio é capturado separadamente
-      // pelo WASAPI com exclusão explícita do processo do Discord.
+      // O áudio é capturado separadamente para manter o mesmo caminho de
+      // publicação nas versões Electron e Tauri.
       callback({ video: source });
     } catch (err) {
       console.error('Erro ao capturar tela:', err);
@@ -269,13 +270,92 @@ function loadWasapiLoopback() {
   }
 }
 
-function stopNativeExcludedAudio() {
+function stopScreenAudioCapture() {
   const addon = excludedAudioAddon;
   excludedAudioAddon = null;
-  excludedAudioActive = false;
+  const process = screenAudioProcess;
+  screenAudioProcess = null;
+  screenAudioCaptureActive = false;
+  if (process && process.exitCode === null && process.signalCode === null) {
+    try { process.kill('SIGTERM'); } catch (err) { console.error('Erro ao parar a captura de áudio:', err); }
+  }
   if (addon && typeof addon.stop === 'function') {
     try { addon.stop(); } catch (err) { console.error('Erro ao parar a captura WASAPI:', err); }
   }
+}
+
+function startLinuxMonitorAudio() {
+  return new Promise((resolve, reject) => {
+    const child = spawn('parec', [
+      '--raw', '--format=float32le', '--rate=48000', '--channels=2', '--device=@DEFAULT_MONITOR@',
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let pending = Buffer.alloc(0);
+    let stderr = '';
+    let ready = false;
+    let settled = false;
+
+    const errorText = (detail = '') => {
+      const extra = detail.trim();
+      return extra
+        ? `Não foi possível capturar o áudio do sistema. ${extra}`
+        : 'Não foi possível capturar o áudio do sistema. Confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.';
+    };
+    const reportFailure = (message) => {
+      const wasCurrent = screenAudioProcess === child;
+      if (wasCurrent) {
+        screenAudioProcess = null;
+        screenAudioCaptureActive = false;
+      }
+      if (!settled) {
+        settled = true;
+        reject(new Error(message));
+      } else if (wasCurrent && ready && win && !win.isDestroyed()) {
+        win.webContents.send('screen-audio-error', message);
+      }
+    };
+    const sendChunk = (bytes) => {
+      if (!win || win.isDestroyed()) return;
+      const audioBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      win.webContents.send('screen-audio-chunk', audioBuffer);
+    };
+
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk.toString()).slice(-1200);
+    });
+    child.stdout.on('data', (chunk) => {
+      const merged = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+      const blockSize = 3840; // 10 ms de float32 estéreo a 48 kHz
+      let offset = 0;
+      while (offset + blockSize <= merged.length) {
+        sendChunk(merged.subarray(offset, offset + blockSize));
+        offset += blockSize;
+      }
+      pending = Buffer.from(merged.subarray(offset));
+    });
+    child.once('error', (error) => {
+      const missingCommand = error.code === 'ENOENT';
+      reportFailure(missingCommand
+        ? 'O comando parec não está instalado. Instale pulseaudio-utils e confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.'
+        : errorText(error.message));
+    });
+    child.once('close', (code, signal) => {
+      const detail = stderr || `parec encerrou (código ${code ?? 'indisponível'}${signal ? `, sinal ${signal}` : ''}).`;
+      reportFailure(errorText(detail));
+    });
+    child.once('spawn', () => {
+      screenAudioProcess = child;
+      screenAudioCaptureActive = true;
+      setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          reportFailure(errorText(stderr || 'parec encerrou durante a inicialização.'));
+          return;
+        }
+        ready = true;
+        settled = true;
+        resolve(true);
+      }, 200);
+    });
+  });
 }
 
 ipcMain.handle('list-sources', async () => {
@@ -300,8 +380,13 @@ ipcMain.handle('select-source', (_event, { sourceId }) => {
   return true;
 });
 
-ipcMain.handle('start-excluded-audio', async () => {
-  if (excludedAudioActive) return true;
+ipcMain.handle('start-screen-audio', async () => {
+  if (screenAudioCaptureActive) return true;
+  if (process.platform === 'linux') return startLinuxMonitorAudio();
+  if (process.platform !== 'win32') {
+    throw new Error('O compartilhamento de áudio do computador está disponível no Windows e no Linux.');
+  }
+
   const discordPid = await findDiscordRootPid();
   const addon = loadWasapiLoopback();
   let started = false;
@@ -315,7 +400,7 @@ ipcMain.handle('start-excluded-audio', async () => {
       try {
         const bytes = Buffer.from(chunk);
         const audioBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-        win.webContents.send('excluded-audio-chunk', audioBuffer);
+        win.webContents.send('screen-audio-chunk', audioBuffer);
       } catch (err) {
         console.error('Erro ao encaminhar um bloco de áudio:', err);
       }
@@ -327,12 +412,12 @@ ipcMain.handle('start-excluded-audio', async () => {
     throw new Error('O WASAPI Process Loopback não iniciou. Ele requer Windows 10 versão 2004 ou mais recente; o áudio ficará desativado para evitar loopback.');
   }
   excludedAudioAddon = addon;
-  excludedAudioActive = true;
+  screenAudioCaptureActive = true;
   return true;
 });
 
-ipcMain.handle('stop-excluded-audio', () => {
-  stopNativeExcludedAudio();
+ipcMain.handle('stop-screen-audio', () => {
+  stopScreenAudioCapture();
   return true;
 });
 
@@ -379,6 +464,7 @@ ipcMain.handle('get-gpu-status', async () => {
 
 ipcMain.handle('get-app-info', () => ({
   version: app.getVersion(), platform: process.platform, isWayland,
+  supportsScreenAudio: process.platform === 'win32' || process.platform === 'linux',
 }));
 
 app.whenReady().then(() => {
@@ -395,7 +481,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  stopNativeExcludedAudio();
+  stopScreenAudioCapture();
 });
 
 app.on('window-all-closed', () => {

@@ -1,6 +1,6 @@
 {
   "name": "getscreenshare",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Compartilhamento de tela em tempo real (Tauri, Electron e LiveKit)",
   "main": "main.js",
   "desktopName": "getScreenShare",
@@ -17,7 +17,9 @@
     "dist:linux": "electron-builder --linux AppImage",
     "tauri:prepare": "node scripts/prepare-tauri-frontend.js",
     "tauri:dev": "cd experiments/tauri-capture && cargo tauri dev",
-    "tauri:build": "cd experiments/tauri-capture && cargo tauri build"
+    "tauri:build": "cd experiments/tauri-capture && cargo tauri build",
+    "tauri:linux:dev": "cd experiments/tauri-capture && cargo tauri dev",
+    "tauri:linux:build": "cd experiments/tauri-capture && cargo tauri build --bundles deb"
   },
   "dependencies": {
     "electron-updater": "6.8.11",

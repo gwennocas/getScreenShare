@@ -1,22 +1,28 @@
 // Ponte segura entre a interface (renderer) e o processo principal.
 const { contextBridge, ipcRenderer } = require('electron');
 
-let audioChunkListener = null;
+let screenAudioChunkListener = null;
 
 contextBridge.exposeInMainWorld('api', {
   copyRoomName: (roomName) => ipcRenderer.invoke('copy-room-name', roomName),
   listSources: () => ipcRenderer.invoke('list-sources'),
   selectSource: (sourceId, audio) => ipcRenderer.invoke('select-source', { sourceId, audio }),
-  startExcludedAudio: () => ipcRenderer.invoke('start-excluded-audio'),
-  stopExcludedAudio: () => ipcRenderer.invoke('stop-excluded-audio'),
-  onExcludedAudioChunk: (callback) => {
-    if (audioChunkListener) ipcRenderer.removeListener('excluded-audio-chunk', audioChunkListener);
-    audioChunkListener = (_event, data) => { if (typeof callback === 'function') callback(data); };
-    ipcRenderer.on('excluded-audio-chunk', audioChunkListener);
+  startScreenAudio: () => ipcRenderer.invoke('start-screen-audio'),
+  stopScreenAudio: () => ipcRenderer.invoke('stop-screen-audio'),
+  onScreenAudioChunk: (callback) => {
+    if (screenAudioChunkListener) ipcRenderer.removeListener('screen-audio-chunk', screenAudioChunkListener);
+    screenAudioChunkListener = (_event, data) => { if (typeof callback === 'function') callback(data); };
+    ipcRenderer.on('screen-audio-chunk', screenAudioChunkListener);
   },
-  removeExcludedAudioChunkListener: () => {
-    if (audioChunkListener) ipcRenderer.removeListener('excluded-audio-chunk', audioChunkListener);
-    audioChunkListener = null;
+  removeScreenAudioChunkListener: () => {
+    if (screenAudioChunkListener) ipcRenderer.removeListener('screen-audio-chunk', screenAudioChunkListener);
+    screenAudioChunkListener = null;
+  },
+  onScreenAudioError: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on('screen-audio-error', listener);
+    return () => ipcRenderer.removeListener('screen-audio-error', listener);
   },
   getToken: (params) => ipcRenderer.invoke('get-token', params),
   exportNativeSettings: (settings) => ipcRenderer.invoke('settings:export-native', settings),

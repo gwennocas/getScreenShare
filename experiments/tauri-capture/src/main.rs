@@ -8,6 +8,12 @@ use std::sync::{
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[cfg(target_os = "linux")]
+use std::{
+    process::Child,
+    sync::{Mutex, OnceLock},
+};
+
 mod instance;
 #[cfg(windows)]
 #[path = "../../egui-probe/src/settings.rs"]
@@ -77,6 +83,9 @@ struct Source {
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static EXITING: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "linux")]
+static LINUX_SCREEN_AUDIO: OnceLock<Mutex<Option<(Child, Arc<AtomicBool>)>>> = OnceLock::new();
+
 struct UpdateState {
     available: Option<updater::Available>,
     installer: Option<std::path::PathBuf>,
@@ -136,6 +145,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                         "show" => show_window(app),
                         "quit" => {
                             EXITING.store(true, Ordering::Release);
+                            stop_screen_audio();
                             app.exit(0);
                         }
                         _ => {}
@@ -168,6 +178,8 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 if TRAY_AVAILABLE.load(Ordering::Acquire) && !EXITING.load(Ordering::Acquire) {
                     api.prevent_close();
                     let _ = tray_window.hide();
+                } else {
+                    stop_screen_audio();
                 }
             }
         });
@@ -435,7 +447,7 @@ fn select_source(source_id: String) -> bool {
 }
 
 #[tauri::command]
-async fn start_excluded_audio(app: AppHandle) -> Result<bool, String> {
+async fn start_screen_audio(app: AppHandle) -> Result<bool, String> {
     #[cfg(windows)]
     {
         let pid = tauri::async_runtime::spawn_blocking(discord::discord_pid)
@@ -447,7 +459,7 @@ async fn start_excluded_audio(app: AppHandle) -> Result<bool, String> {
             wasapi::start(
                 pid,
                 Arc::new(move |chunk| {
-                    let _ = app.emit("excluded-audio-chunk", chunk);
+                    let _ = app.emit("screen-audio-chunk", chunk);
                 }),
             )
         })
@@ -458,17 +470,158 @@ async fn start_excluded_audio(app: AppHandle) -> Result<bool, String> {
         }
         return Ok(true);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::{
+            io::{Read, ErrorKind},
+            process::{Command, Stdio},
+            sync::atomic::Ordering as AtomicOrdering,
+        };
+
+        const BLOCK_SIZE: usize = 3_840;
+        let capture = LINUX_SCREEN_AUDIO.get_or_init(|| Mutex::new(None));
+        let mut state = capture
+            .lock()
+            .map_err(|_| "A captura de áudio está ocupada.".to_string())?;
+        if let Some((_, active)) = state.as_ref() {
+            if active.load(AtomicOrdering::Acquire) {
+                return Ok(true);
+            }
+        }
+        if let Some((mut old_child, _)) = state.take() {
+            let _ = old_child.kill();
+            let _ = old_child.wait();
+        }
+
+        let mut child = Command::new("parec")
+            .args([
+                "--raw",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--device=@DEFAULT_MONITOR@",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    "O comando parec não está instalado. Instale pulseaudio-utils e confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.".to_string()
+                } else {
+                    format!("Não foi possível iniciar a captura de áudio: {error}")
+                }
+            })?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or("Não foi possível abrir o fluxo de áudio.")?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or("Não foi possível ler o estado da captura de áudio.")?;
+        let stderr_text = Arc::new(Mutex::new(String::new()));
+        let stderr_copy = stderr_text.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 512];
+            loop {
+                match stderr.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(length) => {
+                        if let Ok(mut text) = stderr_copy.lock() {
+                            text.push_str(&String::from_utf8_lossy(&buffer[..length]));
+                            if text.len() > 1_200 {
+                                let excess = text.len() - 1_200;
+                                let mut start = excess;
+                                while !text.is_char_boundary(start) {
+                                    start += 1;
+                                }
+                                text.drain(..start);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let active = Arc::new(AtomicBool::new(true));
+        let reader_active = active.clone();
+        let error_app = app.clone();
+        let reader_error = stderr_text.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 8_192];
+            let mut pending = Vec::with_capacity(BLOCK_SIZE * 2);
+            let mut failed = false;
+            while reader_active.load(AtomicOrdering::Acquire) {
+                let length = match stdout.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(length) => length,
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                };
+                pending.extend_from_slice(&buffer[..length]);
+                while pending.len() >= BLOCK_SIZE {
+                    let block = pending.drain(..BLOCK_SIZE).collect::<Vec<_>>();
+                    let _ = error_app.emit("screen-audio-chunk", block);
+                }
+            }
+            if reader_active.swap(false, AtomicOrdering::AcqRel) {
+                let detail = reader_error
+                    .lock()
+                    .map(|text| text.trim().to_string())
+                    .unwrap_or_default();
+                let message = if !detail.is_empty() {
+                    format!("A captura de áudio foi interrompida. {detail}")
+                } else if failed {
+                    "A captura de áudio encontrou um erro de leitura.".to_string()
+                } else {
+                    "A captura de áudio foi interrompida pelo sistema.".to_string()
+                };
+                let _ = error_app.emit("screen-audio-error", message);
+            }
+        });
+
+        *state = Some((child, active.clone()));
+        drop(state);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if !active.load(AtomicOrdering::Acquire) {
+            let detail = stderr_text
+                .lock()
+                .map(|text| text.trim().to_string())
+                .unwrap_or_default();
+            let message = if detail.is_empty() {
+                "Não foi possível capturar o áudio do sistema. Confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.".to_string()
+            } else {
+                format!("Não foi possível capturar o áudio do sistema. {detail}")
+            };
+            return Err(message);
+        }
+        Ok(true)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = app;
-        Err("A captura de áudio do computador está disponível apenas no Windows.".into())
+        Err("O compartilhamento de áudio do computador não está disponível nesta plataforma.".into())
     }
 }
 
 #[tauri::command]
-fn stop_excluded_audio() -> bool {
+fn stop_screen_audio() -> bool {
     #[cfg(windows)]
     wasapi::stop();
+    #[cfg(target_os = "linux")]
+    if let Some(capture) = LINUX_SCREEN_AUDIO.get() {
+        if let Ok(mut state) = capture.lock() {
+            if let Some((mut child, active)) = state.take() {
+                active.store(false, Ordering::Release);
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
     true
 }
 
@@ -479,6 +632,7 @@ fn get_app_info(app: AppHandle) -> serde_json::Value {
         "platform": if cfg!(windows) { "win32" } else { std::env::consts::OS },
         "isWayland": std::env::var_os("WAYLAND_DISPLAY").is_some(),
         "usesSystemPicker": true,
+        "supportsScreenAudio": cfg!(any(windows, target_os = "linux")),
     })
 }
 
@@ -638,6 +792,7 @@ fn updater_install(
         .ok_or("Baixe a atualização antes de instalar.")?;
     updater::schedule_install(&installer)?;
     EXITING.store(true, Ordering::Release);
+    stop_screen_audio();
     app.exit(0);
     Ok(true)
 }
@@ -648,7 +803,18 @@ fn main() {
         Ok(None) => return,
         Err(error) => panic!("{error}"),
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_permission_request(|webview, kind| match kind {
+        tauri::webview::PermissionKind::DisplayCapture if webview.label() == "main" => {
+            tauri::webview::PermissionResponse::Allow
+        }
+        _ => tauri::webview::PermissionResponse::Default,
+    });
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_webrtc::init());
+
+    builder
         .manage(std::sync::Mutex::new(UpdateState::default()))
         .setup(setup_tray)
         .invoke_handler(tauri::generate_handler![
@@ -658,8 +824,8 @@ fn main() {
             save_native_settings,
             list_sources,
             select_source,
-            start_excluded_audio,
-            stop_excluded_audio,
+            start_screen_audio,
+            stop_screen_audio,
             get_app_info,
             get_gpu_status,
             open_gpu_diagnostics,
