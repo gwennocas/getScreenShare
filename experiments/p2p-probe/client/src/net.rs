@@ -203,7 +203,6 @@ impl Peer {
             }
             VideoMode::None => {}
         }
-        let _ = MIME_TYPE_H264;
         Ok(Self { pc: Arc::new(pc), stats, rx, video_tx, states, gathered, rt, epoch })
     }
 
@@ -253,8 +252,15 @@ impl Peer {
         }
         println!("CONECTADO em {:.2}s", t0.elapsed().as_secs_f64());
         if let Some((track, sender)) = self.video_tx.take() {
-            let pt = sender.get_parameters().await?.rtp_parameters.codecs.first()
-                .map(|c| c.payload_type).ok_or_else(|| anyhow!("sem codec negociado"))?;
+            // O answerer pode negociar vários codecs (VP8 etc.): escolhe explicitamente o H.264.
+            let params = sender.get_parameters().await?;
+            let is_h264 = |c: &&rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters| {
+                c.rtp_codec.mime_type.eq_ignore_ascii_case(MIME_TYPE_H264)
+            };
+            let pt = params.rtp_parameters.codecs.iter().filter(is_h264)
+                .find(|c| c.rtp_codec.sdp_fmtp_line.contains("packetization-mode=1"))
+                .or_else(|| params.rtp_parameters.codecs.iter().find(is_h264))
+                .map(|c| c.payload_type).ok_or_else(|| anyhow!("H.264 não negociado"))?;
             let ssrc = *track.ssrcs().await.first().ok_or_else(|| anyhow!("sem ssrc"))?;
             println!("enviando vídeo H.264 {}x{} (pt {pt})", video::W, video::H);
             video::send_loop(track, ssrc, pt, 30, 3000, secs).await?;

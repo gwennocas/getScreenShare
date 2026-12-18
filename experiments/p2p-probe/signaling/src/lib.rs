@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::*;
 
+/// Página de visualização para navegador (celular), servida pelo próprio Worker.
+const VIEWER_HTML: &str = include_str!("../viewer.html");
+
 const MAX_PEERS: usize = 6;
 
 #[event(fetch)]
@@ -15,7 +18,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     // GET /room/<código>  (Upgrade: websocket)
     let url = req.url()?;
     let Some(code) = url.path().strip_prefix("/room/").filter(|c| !c.is_empty()) else {
-        return Response::ok("getscreenshare signaling: use /room/<código> via WebSocket");
+        // GET / -> página do receptor (para abrir no celular): /?room=<código>
+        return Response::from_html(VIEWER_HTML);
     };
     let stub = env.durable_object("ROOM")?.id_from_name(code)?.get_stub()?;
     stub.fetch_with_request(req).await

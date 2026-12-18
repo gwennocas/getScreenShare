@@ -4,7 +4,7 @@
 //! mesma máquina (mesmo relógio). Entre máquinas diferentes, só fps/bitrate são confiáveis.
 use bytes::Bytes;
 use openh264::decoder::Decoder;
-use openh264::encoder::{BitRate, Encoder, EncoderConfig, FrameRate, UsageType};
+use openh264::encoder::{Profile, BitRate, Encoder, EncoderConfig, FrameRate, UsageType};
 use openh264::formats::{YUVBuffer, YUVSource};
 use rtc::media::Sample;
 use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
@@ -73,7 +73,8 @@ pub async fn send_loop(track: Arc<TrackLocalStaticSample>, ssrc: u32, pt: u8, fp
     let cfg = EncoderConfig::new()
         .bitrate(BitRate::from_bps(kbps * 1000))
         .max_frame_rate(FrameRate::from_hz(fps as f32))
-        .usage_type(UsageType::ScreenContentRealTime);
+        .usage_type(UsageType::ScreenContentRealTime)
+        .profile(Profile::Baseline);
     let mut enc = Encoder::with_api_config(openh264::OpenH264API::from_source(), cfg)?;
     let mut raw = vec![0u8; W * H * 3 / 2];
     let mut tick = tokio::time::interval(Duration::from_millis(1000 / fps as u64));

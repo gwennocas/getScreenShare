@@ -30,3 +30,11 @@ p2p-probe manual-answer    # cola o código da oferta; imprime o código de resp
 ## O que é medido
 - RTT do data channel (ping/pong a cada 200 ms) em cada lado.
 - Vídeo: fps, kbps e atraso vidro-a-vidro (relógio embutido nos pixels; só vale na MESMA máquina).
+
+## Receptor no navegador (celular)
+O próprio Worker serve a página `signaling/viewer.html` em `GET /`:
+abra `https://<seu-worker>.workers.dev/?room=<código>` no celular; o emissor (`p2p-probe room <código> --video send --signal wss://<seu-worker>.workers.dev`) entra na mesma sala.
+A página mostra o vídeo, fps/kbps/perda/jitter/RTT e um log de ICE para diagnóstico.
+Ela responde os "ping" do emissor, então o RTT do data channel também aparece no PC.
+Testado com Chromium headless (Playwright): 720p30, 0 perda, nas duas ordens de entrada na sala.
+Mudar o Worker exige novo `wrangler deploy`.
