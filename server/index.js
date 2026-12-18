@@ -9,7 +9,9 @@ const { AccessToken } = require('livekit-server-sdk');
 
 const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, ACCESS_CODE } = process.env;
 const PORT = Number(process.env.PORT) || 8787;
-const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+// Quantos proxies confiáveis ficam na frente do servidor (0 = nenhum).
+// Cada proxy acrescenta um endereço no FIM do x-forwarded-for; o começo pode ser inventado pelo cliente.
+const TRUST_PROXY = Math.max(0, parseInt(process.env.TRUST_PROXY, 10) || 0);
 
 if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
   console.error('Faltam LIVEKIT_URL, LIVEKIT_API_KEY e LIVEKIT_API_SECRET. Veja o arquivo .env.example.');
@@ -44,6 +46,14 @@ setInterval(() => {
     if (!list.some((t) => now - t < 60_000)) hits.delete(ip);
   }
 }, 60_000).unref();
+
+function clientIp(req) {
+  const socketIp = req.socket.remoteAddress || 'desconhecido';
+  if (!TRUST_PROXY) return socketIp;
+  const list = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  // Conta TRUST_PROXY endereços a partir do fim: esse é o que o proxy mais externo viu.
+  return list.length >= TRUST_PROXY ? list[list.length - TRUST_PROXY] : socketIp;
+}
 
 function sameCode(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -86,8 +96,7 @@ function readJson(req, limit = 4096) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  const forwarded = TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = forwarded || req.socket.remoteAddress || 'desconhecido';
+  const ip = clientIp(req);
 
   if (req.method === 'GET' && MOBILE_FILES.has(url.pathname)) {
     const [file, contentType] = MOBILE_FILES.get(url.pathname);
