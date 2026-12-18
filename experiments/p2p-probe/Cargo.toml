@@ -1,0 +1,5 @@
+# O sinalizador (signaling/) é wasm32 e fica FORA do workspace: build próprio via wrangler.
+[workspace]
+members = ["client"]
+exclude = ["signaling"]
+resolver = "2"
