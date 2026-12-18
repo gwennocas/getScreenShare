@@ -1,0 +1,19 @@
+[package]
+name = "gss-protocol"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Mensagens da sala do getScreenShare (sinalização, presença, chat) com serde. Compila em nativo e wasm32."
+license = "MIT"
+publish = false
+
+[lib]
+name = "gss_protocol"
+path = "src/lib.rs"
+
+# Sem `[workspace]` aqui de propósito: a raiz do workspace vem do branch codex/workspace-ci.
+# Enquanto ela não existir, rode `cargo test --manifest-path crates/protocol/Cargo.toml`.
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
