@@ -12,3 +12,8 @@ experiments/egui-probe/target/
 experiments/tauri-capture/target/
 experiments/tauri-capture/frontend/
 experiments/tauri-capture/gen/schemas/
+experiments/p2p-probe/target/
+experiments/p2p-probe/signaling/target/
+experiments/p2p-probe/signaling/build/
+experiments/p2p-probe/signaling/node_modules/
+experiments/p2p-probe/signaling/.wrangler/
