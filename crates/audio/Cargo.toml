@@ -8,6 +8,7 @@ description = "Áudio do getScreenShare: captura do sistema sem o Discord, Opus 
 cpal = "0.15.3"
 # Opus em Rust puro (porta do libopus 1.6): sem compilador C nem cmake.
 opus-rs = "0.1.42"
+rubato = "5.1.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
