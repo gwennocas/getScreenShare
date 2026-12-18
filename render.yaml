@@ -17,4 +17,4 @@ services:
       - key: ACCESS_CODE
         sync: false
       - key: TRUST_PROXY
-        value: "3"
+        value: "1"
