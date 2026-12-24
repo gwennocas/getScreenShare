@@ -1,11 +1,12 @@
-//! Tela compartilhada: recebe os quadros do PipeWire, dita o ritmo, codifica e
-//! entrega ao motor WebRTC. Nenhum quadro passa pela página.
+//! Tela ou câmera na sala: recebe os quadros, dita o ritmo, codifica e entrega ao
+//! motor WebRTC. Nenhum quadro passa pela página.
 
 use super::{
+    camera::Camera,
     debug,
     encoder::{describe, make, Codec, Config, Crop, Encoder, Kind, Unit},
     media_time,
-    pacing::{fit, Adapt, Limit, Pacer},
+    pacing::{fit, Adapt, Keyframes, Limit, Pacer},
     portal::Portal,
     MediaError, Running,
 };
@@ -27,22 +28,44 @@ use tauri_plugin_webrtc::{
     CodecName, Encoded, NativeOutput, NativeSource, PreviewOutput, SendParams,
 };
 
-/// Com a tela parada o compositor não manda nada. Repetir o último quadro deixa
-/// a imagem terminar de ganhar nitidez e atende quem entra na sala no meio.
-const REFINE_EVERY: Duration = Duration::from_millis(100);
-const REFINE_TIMES: u32 = 12;
-const IDLE_EVERY: Duration = Duration::from_secs(1);
 /// Uma janela sendo redimensionada muda de tamanho a cada quadro.
 const SETTLE: Duration = Duration::from_millis(200);
-const KEYFRAME_EVERY: Duration = Duration::from_millis(400);
 const STALLED: Duration = Duration::from_secs(3);
 const FIRST_FRAME: Duration = Duration::from_secs(3);
+/// Uma câmera manda quadros sem parar; o silêncio quer dizer que ela sumiu.
+const CAMERA_SILENCE: Duration = Duration::from_secs(6);
 
 /// O que a pessoa escolheu em "Qualidade".
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub size: Option<(u32, u32)>,
     pub fps: f64,
+}
+
+/// De onde vêm os quadros.
+pub enum Origin {
+    Screen(Portal),
+    Camera(Camera),
+}
+
+impl Origin {
+    fn is_camera(&self) -> bool {
+        matches!(self, Self::Camera(_))
+    }
+
+    /// Espera o sistema encerrar a captura por conta própria.
+    async fn closed(&self) {
+        match self {
+            Self::Screen(portal) => portal.closed().await,
+            Self::Camera(_) => std::future::pending().await,
+        }
+    }
+
+    async fn close(&self) {
+        if let Self::Screen(portal) = self {
+            portal.close().await;
+        }
+    }
 }
 
 enum Message {
@@ -60,12 +83,12 @@ enum Message {
 }
 
 /// O lado que a página e o motor enxergam.
-pub struct ScreenShare {
+pub struct Video {
     messages: Mutex<mpsc::Sender<Message>>,
     stats: Arc<Mutex<Stats>>,
 }
 
-impl ScreenShare {
+impl Video {
     fn send(&self, message: Message) {
         let _ = self.messages.lock().unwrap().send(message);
     }
@@ -77,16 +100,16 @@ impl ScreenShare {
     /// Começa a capturar e espera o primeiro quadro, para que um problema
     /// apareça antes de publicar. Devolve também o tamanho de saída.
     pub async fn start(
-        cast: Portal,
+        origin: Origin,
         limits: Limits,
         on_end: impl FnOnce(Option<String>) + Send + 'static,
     ) -> Result<(Arc<Self>, (u32, u32)), MediaError> {
-        let cast = Arc::new(cast);
+        let origin = Arc::new(origin);
         let (tx, rx) = mpsc::channel();
         let (ready, started) = tokio::sync::oneshot::channel();
         let stats = Arc::new(Mutex::new(Stats::default()));
 
-        let watched = cast.clone();
+        let watched = origin.clone();
         let closed = tx.clone();
         let watcher = tauri::async_runtime::spawn(async move {
             watched.closed().await;
@@ -95,13 +118,14 @@ impl ScreenShare {
 
         let worker = Worker {
             messages: tx.clone(),
-            cast: cast.clone(),
+            origin: origin.clone(),
             limits,
             stats: stats.clone(),
             sinks: Default::default(),
             slot: Default::default(),
             ready: Some(ready),
             opened: Instant::now(),
+            arrived: Instant::now(),
             zero_copy: false,
             capture: None,
             capture_generation: 0,
@@ -121,19 +145,18 @@ impl ScreenShare {
             window: Window::new(Instant::now()),
             blocked: None,
             unsettled: None,
-            keyframe_wanted: false,
-            last_keyframe: None,
+            keyframes: Keyframes::default(),
             bitrate_changed: Instant::now(),
             epoch: Instant::now(),
         };
         let running = Running::new();
         std::thread::Builder::new()
-            .name("captura-de-tela".into())
+            .name("captura-de-video".into())
             .spawn(move || {
                 let _running = running;
                 let reason = worker.run(rx);
                 watcher.abort();
-                tauri::async_runtime::block_on(cast.close());
+                tauri::async_runtime::block_on(origin.close());
                 on_end(reason);
             })
             .map_err(|error| MediaError::failed(format!("Sem recursos para capturar. {error}")))?;
@@ -152,7 +175,7 @@ impl ScreenShare {
     }
 }
 
-impl NativeSource for ScreenShare {
+impl NativeSource for Video {
     fn attach(&self, output: NativeOutput, params: SendParams) {
         self.send(Message::Attach(output, params));
     }
@@ -311,13 +334,15 @@ impl Window {
 
 struct Worker {
     messages: mpsc::Sender<Message>,
-    cast: Arc<Portal>,
+    origin: Arc<Origin>,
     limits: Limits,
     stats: Arc<Mutex<Stats>>,
     sinks: Arc<Mutex<Sinks>>,
     slot: Arc<Slot>,
     ready: Option<tokio::sync::oneshot::Sender<Result<(u32, u32), String>>>,
     opened: Instant,
+    /// Quando chegou o último quadro.
+    arrived: Instant,
 
     zero_copy: bool,
     capture: Option<Capture>,
@@ -344,8 +369,7 @@ struct Worker {
     /// Desde quando há um quadro pronto esperando o encoder terminar.
     blocked: Option<Instant>,
     unsettled: Option<(Instant, (u32, u32), Option<Crop>)>,
-    keyframe_wanted: bool,
-    last_keyframe: Option<Instant>,
+    keyframes: Keyframes,
     bitrate_changed: Instant,
     epoch: Instant,
 }
@@ -353,9 +377,10 @@ struct Worker {
 impl Worker {
     /// Devolve o motivo quando o fim não foi pedido pela página.
     fn run(mut self, messages: mpsc::Receiver<Message>) -> Option<String> {
-        self.zero_copy = Kind::working(Codec::H264, true)
-            .first()
-            .is_some_and(Kind::zero_copy)
+        self.zero_copy = !self.origin.is_camera()
+            && Kind::working(Codec::H264, true)
+                .first()
+                .is_some_and(Kind::zero_copy)
             && Capture::supports_zero_copy();
         if let Err(error) = self.open_capture() {
             return self.fail(error);
@@ -402,6 +427,7 @@ impl Worker {
                     }
                     self.frame = Some(frame);
                     self.fresh = true;
+                    self.arrived = Instant::now();
                 }
             }
             Message::Encoded | Message::Stop(_) => {}
@@ -414,7 +440,9 @@ impl Worker {
                     moved
                 };
                 self.params = Some(params);
-                self.keyframe_wanted |= resumed || moved;
+                if resumed || moved {
+                    self.keyframes.want();
+                }
                 self.adapt_now(Instant::now());
             }
             Message::Detach(output) => {
@@ -423,7 +451,7 @@ impl Worker {
                     sinks.output = None;
                 }
             }
-            Message::Keyframe => self.keyframe_wanted = true,
+            Message::Keyframe => self.keyframes.want(),
             Message::Target(bps) => {
                 // Mais banda: deixa a tela parada voltar a ganhar nitidez.
                 if self.target.is_some_and(|old| bps > old + old / 4) {
@@ -432,7 +460,9 @@ impl Worker {
                 self.target = Some(bps);
             }
             Message::Preview(preview) => {
-                self.keyframe_wanted |= preview.is_some();
+                if preview.is_some() {
+                    self.keyframes.want();
+                }
                 self.sinks.lock().unwrap().preview = preview;
             }
             Message::CaptureFailed(generation, error) => {
@@ -450,17 +480,23 @@ impl Worker {
     }
 
     fn tick(&mut self, now: Instant) -> Result<(), String> {
-        if self.ready.is_some() && now - self.opened > FIRST_FRAME {
-            if self.zero_copy {
-                self.capture_failed("nenhum quadro chegou pela memória da placa de vídeo".into())?;
-            } else {
+        match &*self.origin {
+            Origin::Camera(_) if now - self.arrived > CAMERA_SILENCE => {
+                self.capture_failed("ela não está enviando imagem".into())?;
+            }
+            Origin::Screen(portal) if self.ready.is_some() && now - self.opened > FIRST_FRAME => {
                 // Sem quadros ainda, mas também sem erro: segue com o tamanho
                 // informado pelo portal.
-                let size = self.cast.size.unwrap_or((1920, 1080));
-                if let Some(ready) = self.ready.take() {
+                let size = portal.size.unwrap_or((1920, 1080));
+                if self.zero_copy {
+                    self.capture_failed(
+                        "nenhum quadro chegou pela memória da placa de vídeo".into(),
+                    )?;
+                } else if let Some(ready) = self.ready.take() {
                     let _ = ready.send(Ok(fit(size, self.limits.size, 1.0)));
                 }
             }
+            _ => {}
         }
         if now - self.window.since >= Duration::from_secs(1) {
             self.adapt_now(now);
@@ -494,20 +530,10 @@ impl Worker {
         let Some(last) = self.last_push else {
             return Some(self.epoch);
         };
-        if self.keyframe_wanted {
-            let allowed = self
-                .last_keyframe
-                .map_or(self.epoch, |at| at + KEYFRAME_EVERY);
-            return Some(allowed.max(self.pacer.ready_at().unwrap_or(allowed)));
-        }
-        if self.fresh {
-            return self.pacer.ready_at().or(Some(self.epoch));
-        }
-        Some(if self.repeats < REFINE_TIMES {
-            last + REFINE_EVERY
-        } else {
-            last + IDLE_EVERY
-        })
+        Some(
+            self.pacer
+                .next(last, self.fresh, self.repeats, &self.keyframes),
+        )
     }
 
     fn due(&mut self, now: Instant) -> bool {
@@ -542,10 +568,9 @@ impl Worker {
         let (Some(frame), Some(encoder)) = (&self.frame, &self.encoder) else {
             return Ok(());
         };
-        if self.keyframe_wanted {
+        if self.keyframes.is_due(now) {
             encoder.request_keyframe();
-            self.keyframe_wanted = false;
-            self.last_keyframe = Some(now);
+            self.keyframes.made(now);
         }
         if let Err(error) = encoder.push(&frame.buffer, media_time(now)) {
             return self.encoder_failed(error);
@@ -657,8 +682,7 @@ impl Worker {
                     drop(stats);
                     self.encoder = Some(encoder);
                     self.bitrate_changed = Instant::now();
-                    self.keyframe_wanted = false;
-                    self.last_keyframe = Some(Instant::now());
+                    self.keyframes.made(Instant::now());
                     return Ok(true);
                 }
                 Err(error) => {
@@ -687,7 +711,7 @@ impl Worker {
             return self.open_capture();
         }
         self.rejected.push(encoder.kind.clone());
-        self.keyframe_wanted = true;
+        self.keyframes.want();
         Ok(())
     }
 
@@ -700,14 +724,22 @@ impl Worker {
         self.slot.take();
         self.capture_generation += 1;
         let generation = self.capture_generation;
-        let remote = tauri::async_runtime::block_on(self.cast.remote()).map_err(|e| e.message)?;
+        let (source, remote) = match &*self.origin {
+            Origin::Screen(portal) => {
+                let remote =
+                    tauri::async_runtime::block_on(portal.remote()).map_err(|e| e.message)?;
+                (vec![screen_source(&remote, portal.node)?], Some(remote))
+            }
+            Origin::Camera(camera) => (camera.open(self.limits)?, None),
+        };
         let failed = self.messages.clone();
         let arrived = self.messages.clone();
         let slot = self.slot.clone();
         self.opened = Instant::now();
+        self.arrived = self.opened;
         self.capture = Some(Capture::open(
+            source,
             remote,
-            self.cast.node,
             self.zero_copy,
             move |sample| {
                 if slot.put(sample) {
@@ -727,10 +759,15 @@ impl Worker {
             self.zero_copy = false;
             return self.open_capture();
         }
-        if self.frame.is_some() {
-            return Err("A tela ou janela compartilhada não está mais disponível.".into());
-        }
-        Err(format!("Não foi possível capturar a tela. {error}"))
+        let camera = self.origin.is_camera();
+        Err(match self.frame {
+            Some(_) if camera => "A câmera foi desligada ou parou de responder.".into(),
+            Some(_) => "A tela ou janela compartilhada não está mais disponível.".into(),
+            None if camera => format!(
+                "Não foi possível usar a câmera; talvez outro programa esteja com ela. {error}"
+            ),
+            None => format!("Não foi possível capturar a tela. {error}"),
+        })
     }
 
     // ----------------------------------------------------------- adaptação
@@ -890,7 +927,20 @@ impl Slot {
 struct Capture {
     pipeline: gst::Pipeline,
     // Fechada só depois do pipeline: o PipeWire identifica a conexão pelo número.
-    _remote: OwnedFd,
+    _remote: Option<OwnedFd>,
+}
+
+fn screen_source(remote: &OwnedFd, node: u32) -> Result<gst::Element, String> {
+    let properties = [
+        ("fd", &*remote.as_raw_fd().to_string()),
+        ("path", &*node.to_string()),
+        ("do-timestamp", "true"),
+    ];
+    make("pipewiresrc", &properties).map_err(|_| {
+        "Falta o plugin do PipeWire para o GStreamer (pacote gstreamer1.0-pipewire \
+         ou gst-plugin-pipewire)."
+            .to_string()
+    })
 }
 
 impl Capture {
@@ -909,26 +959,12 @@ impl Capture {
     }
 
     fn open(
-        remote: OwnedFd,
-        node: u32,
+        mut chain: Vec<gst::Element>,
+        remote: Option<OwnedFd>,
         zero_copy: bool,
         on_frame: impl Fn(gst::Sample) + Send + Sync + 'static,
         on_error: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let source = make(
-            "pipewiresrc",
-            &[
-                ("fd", &remote.as_raw_fd().to_string()),
-                ("path", &node.to_string()),
-                ("do-timestamp", "true"),
-            ],
-        )
-        .map_err(|_| {
-            "Falta o plugin do PipeWire para o GStreamer (pacote gstreamer1.0-pipewire \
-             ou gst-plugin-pipewire)."
-                .to_string()
-        })?;
-
         let mut caps = gst::Caps::new_empty();
         {
             let caps = caps.make_mut();
@@ -949,7 +985,7 @@ impl Capture {
             .drop(true)
             .enable_last_sample(false)
             .build();
-        let element = source.clone();
+        let source = chain[0].clone();
         let mut inspected = false;
         sink.set_callbacks(
             gst_app::AppSinkCallbacks::builder()
@@ -957,7 +993,7 @@ impl Capture {
                     let mut sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                     if !inspected {
                         inspected = true;
-                        sample = without_borrowed_memory(&element, sample);
+                        sample = without_borrowed_memory(&source, sample);
                     }
                     on_frame(sample);
                     Ok(gst::FlowSuccess::Ok)
@@ -966,9 +1002,10 @@ impl Capture {
         );
 
         let pipeline = gst::Pipeline::new();
+        chain.push(sink.upcast());
         pipeline
-            .add_many([&source, sink.upcast_ref::<gst::Element>()])
-            .and_then(|_| source.link(&sink))
+            .add_many(&chain)
+            .and_then(|_| gst::Element::link_many(&chain))
             .map_err(|_| "não foi possível montar a captura".to_string())?;
         let bus = pipeline.bus().ok_or("pipeline sem barramento")?;
         bus.set_sync_handler(move |_, message| {
@@ -985,7 +1022,7 @@ impl Capture {
         };
         this.pipeline
             .set_state(gst::State::Playing)
-            .map_err(|_| "o PipeWire recusou a captura".to_string())?;
+            .map_err(|_| "o sistema recusou a captura".to_string())?;
         Ok(this)
     }
 }
@@ -1009,7 +1046,9 @@ fn without_borrowed_memory(source: &gst::Element, sample: gst::Sample) -> gst::S
     if !buffer.iter_memories().any(|m| m.is_type("SystemMemory")) {
         return sample;
     }
-    source.set_property("always-copy", true);
+    if source.has_property("always-copy") {
+        source.set_property("always-copy", true);
+    }
     match buffer.copy_deep() {
         Ok(copy) => gst::Sample::builder()
             .buffer(&copy)

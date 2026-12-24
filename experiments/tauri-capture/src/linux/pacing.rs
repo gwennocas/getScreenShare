@@ -21,6 +21,42 @@ pub fn fit(source: (u32, u32), limit: Option<(u32, u32)>, scale: f64) -> (u32, u
     (even(w), even(h))
 }
 
+/// Com a tela parada o compositor não manda nada. Repetir o último quadro deixa
+/// a imagem terminar de ganhar nitidez e atende quem entra na sala no meio.
+const REFINE_EVERY: Duration = Duration::from_millis(100);
+const REFINE_TIMES: u32 = 12;
+const IDLE_EVERY: Duration = Duration::from_secs(1);
+const KEYFRAME_EVERY: Duration = Duration::from_millis(400);
+
+/// Pedidos de quadro-chave. Cada um pesa como vários quadros, então pedidos
+/// seguidos viram um só.
+#[derive(Default)]
+pub struct Keyframes {
+    wanted: bool,
+    last: Option<Instant>,
+}
+
+impl Keyframes {
+    pub fn want(&mut self) {
+        self.wanted = true;
+    }
+
+    pub fn made(&mut self, now: Instant) {
+        self.wanted = false;
+        self.last = Some(now);
+    }
+
+    /// Quando atender o pedido pendente, se houver um.
+    fn due(&self, epoch: Instant) -> Option<Instant> {
+        self.wanted
+            .then(|| self.last.map_or(epoch, |at| at + KEYFRAME_EVERY))
+    }
+
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.due(now).is_some_and(|at| now >= at)
+    }
+}
+
 /// Espaça os quadros. Quem chama guarda o quadro mais novo e envia quando
 /// `ready_at` chegar, então a última mudança da tela nunca se perde.
 pub struct Pacer {
@@ -44,6 +80,21 @@ impl Pacer {
     /// que a oscilação normal de uma tela de 60 Hz derrube quadros a 60 fps.
     pub fn ready_at(&self) -> Option<Instant> {
         self.due.map(|due| due - self.interval / 4)
+    }
+
+    /// Quando enviar o próximo quadro, sabendo que o anterior saiu em `last`:
+    /// logo, se a imagem mudou (`fresh`), ou como repetição da mesma imagem.
+    pub fn next(&self, last: Instant, fresh: bool, repeats: u32, keys: &Keyframes) -> Instant {
+        let ready = self.ready_at().unwrap_or(last);
+        let next = if fresh {
+            ready
+        } else if repeats < REFINE_TIMES {
+            last + REFINE_EVERY
+        } else {
+            last + IDLE_EVERY
+        };
+        // O quadro-chave pode esperar a vez dele; o vídeo não espera por ele.
+        keys.due(last).map_or(next, |at| next.min(at.max(ready)))
     }
 
     pub fn sent(&mut self, now: Instant) {
@@ -225,6 +276,25 @@ mod tests {
         }
         // Uma tela mais lenta que o alvo passa inteira.
         assert_eq!(paced(30.0, 60.0), 300);
+    }
+
+    #[test]
+    fn a_keyframe_request_never_holds_the_video() {
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        let mut pacer = Pacer::new(30.0);
+        let mut keys = Keyframes::default();
+        pacer.sent(start);
+        keys.made(start);
+        keys.want();
+
+        assert!(pacer.next(start, true, 0, &keys) < ms(34));
+        assert!(!keys.is_due(ms(33)));
+        // Com a tela parada, é o pedido que adianta a próxima repetição.
+        assert_eq!(pacer.next(start, false, REFINE_TIMES, &keys), ms(400));
+        assert!(keys.is_due(ms(400)));
+        keys.made(ms(400));
+        assert_eq!(pacer.next(ms(400), false, REFINE_TIMES, &keys), ms(1400));
     }
 
     #[test]

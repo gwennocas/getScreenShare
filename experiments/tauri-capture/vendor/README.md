@@ -18,7 +18,7 @@ As dependências do `qrtc` que vivem no repositório original (`str0m`, `dimpl` 
 - `src/native.rs` (novo): uma fonte em Rust entrega vídeo e áudio já codificados
   direto ao motor. A página fica só com uma faixa que representa a fonte.
 - `guest-js/shim.js`: faixas nativas, prévia opcional, áudio recebido em estéreo
-  e estatísticas da fonte nativa.
+  e estatísticas da fonte nativa; a saída de som descansa quando não há conexão.
 
 **`qrtc`**
 

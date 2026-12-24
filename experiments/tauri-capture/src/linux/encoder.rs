@@ -651,7 +651,7 @@ fn parse(element: &gst::Element, name: &str, value: &str) -> Option<gst::glib::V
     Some(value)
 }
 
-fn caps_filter(caps: &gst::Caps) -> Result<gst::Element, String> {
+pub fn caps_filter(caps: &gst::Caps) -> Result<gst::Element, String> {
     let filter = make("capsfilter", &[])?;
     filter.set_property("caps", caps);
     Ok(filter)

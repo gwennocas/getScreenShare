@@ -236,6 +236,11 @@
   const MAX_W = 1280; const MAX_H = 720; const MAX_FPS = 30;
   let audioCtx = null;
   const ctx = () => (audioCtx = audioCtx || new AudioContext({ sampleRate: 48000 }));
+  // Sem conexão aberta, solta a saída de som: rodando à toa, ela gasta CPU e
+  // não deixa a placa de som dormir.
+  const restAudio = () => {
+    if (audioCtx) (livePeers.size ? audioCtx.resume() : audioCtx.suspend()).catch(() => {});
+  };
   const nowUs = () => Math.round(performance.now() * 1000);
 
   function mediaHost() {
@@ -1178,7 +1183,7 @@
   class RTCPeerConnection extends EventTarget {
     constructor(configuration = {}) {
       super();
-      livePeers.add(this);
+      livePeers.add(this); restAudio();
       this._config = {
         iceServers: (configuration.iceServers || []).map((s) => ({ urls: s.urls ?? s.url, username: s.username, credential: s.credential })),
         iceTransportPolicy: configuration.iceTransportPolicy || 'all',
@@ -1652,7 +1657,7 @@
 
     close() {
       if (this._closed) return;
-      this._closed = true; livePeers.delete(this);
+      this._closed = true; livePeers.delete(this); restAudio();
       this.signalingState = 'closed';
       this.iceConnectionState = 'closed';
       this.connectionState = 'closed';

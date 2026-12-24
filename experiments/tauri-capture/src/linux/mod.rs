@@ -1,7 +1,8 @@
-//! Mídia nativa do Linux: tela e áudio são capturados e codificados aqui e vão
-//! direto ao motor WebRTC. A página só recebe o identificador de cada fonte.
+//! Mídia nativa do Linux: tela, câmera e áudio são capturados e codificados aqui
+//! e vão direto ao motor WebRTC. A página só recebe o identificador de cada fonte.
 
 mod audio;
+mod camera;
 mod capture;
 pub mod desktop;
 mod encoder;
@@ -9,7 +10,8 @@ mod pacing;
 mod portal;
 
 use audio::SystemAudio;
-use capture::{Limits, ScreenShare};
+use camera::Camera;
+use capture::{Limits, Origin, Video};
 use encoder::{Codec, Kind};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -87,7 +89,7 @@ impl Drop for Running {
 /// Fontes em uso, por identificador.
 #[derive(Default)]
 pub struct Media {
-    screens: Mutex<HashMap<String, Arc<ScreenShare>>>,
+    videos: Mutex<HashMap<String, Arc<Video>>>,
     audio: Mutex<HashMap<String, Arc<SystemAudio>>>,
     next: AtomicU32,
 }
@@ -100,21 +102,43 @@ impl Media {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScreenOptions {
+pub struct VideoOptions {
     max_width: Option<u32>,
     max_height: Option<u32>,
     frame_rate: Option<f64>,
 }
 
+impl VideoOptions {
+    fn limits(&self, fps: f64) -> Limits {
+        Limits {
+            size: self
+                .max_width
+                .zip(self.max_height)
+                .filter(|(w, h)| *w > 0 && *h > 0),
+            fps: self.frame_rate.filter(|f| *f >= 1.0).unwrap_or(fps),
+        }
+    }
+}
+
+/// O que a página precisa para representar uma fonte de vídeo.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Screen {
+pub struct VideoInfo {
     id: String,
     width: u32,
     height: u32,
     frame_rate: f64,
-    surface: &'static str,
-    label: &'static str,
+    label: String,
+    /// Só para telas: "monitor" ou "window".
+    surface: Option<&'static str>,
+    /// Só para câmeras.
+    device_id: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct CameraInfo {
+    id: String,
+    label: String,
 }
 
 /// Prepara o GStreamer e descobre os encoders sem atrasar a primeira
@@ -127,43 +151,103 @@ pub fn warm_up() {
     });
 }
 
+fn start_gstreamer() -> Result<(), MediaError> {
+    gstreamer::init()
+        .map_err(|error| MediaError::not_supported(format!("O GStreamer não iniciou. {error}")))
+}
+
 #[tauri::command]
 pub async fn native_screen_start<R: Runtime>(
     app: AppHandle<R>,
     media: State<'_, Media>,
-    options: ScreenOptions,
-) -> Result<Screen, MediaError> {
-    gstreamer::init()
-        .map_err(|error| MediaError::not_supported(format!("O GStreamer não iniciou. {error}")))?;
-    let cast = portal::Portal::open().await?;
-    let window = cast.window;
-    let fps = options.frame_rate.filter(|f| *f >= 1.0).unwrap_or(60.0);
-    let limits = Limits {
-        size: options
-            .max_width
-            .zip(options.max_height)
-            .filter(|(w, h)| *w > 0 && *h > 0),
-        fps,
+    options: VideoOptions,
+) -> Result<VideoInfo, MediaError> {
+    start_gstreamer()?;
+    let portal = portal::Portal::open().await?;
+    let (label, surface) = if portal.window {
+        ("Janela compartilhada", "window")
+    } else {
+        ("Tela compartilhada", "monitor")
     };
-    let id = media.next_id("tela");
+    let info = VideoInfo {
+        id: media.next_id("tela"),
+        width: 0,
+        height: 0,
+        frame_rate: 0.0,
+        label: label.into(),
+        surface: Some(surface),
+        device_id: None,
+    };
+    start_video(
+        &app,
+        &media,
+        Origin::Screen(portal),
+        options.limits(60.0),
+        info,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn native_camera_list() -> Result<Vec<CameraInfo>, MediaError> {
+    start_gstreamer()?;
+    let cameras = tauri::async_runtime::spawn_blocking(Camera::all).await;
+    Ok(cameras
+        .unwrap_or_default()
+        .into_iter()
+        .map(|Camera { id, label, .. }| CameraInfo { id, label })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn native_camera_start<R: Runtime>(
+    app: AppHandle<R>,
+    media: State<'_, Media>,
+    device: Option<String>,
+    options: VideoOptions,
+) -> Result<VideoInfo, MediaError> {
+    start_gstreamer()?;
+    let camera = tauri::async_runtime::spawn_blocking(move || Camera::find(device.as_deref()))
+        .await
+        .map_err(|error| MediaError::failed(error.to_string()))??;
+    let info = VideoInfo {
+        id: media.next_id("camera"),
+        width: 0,
+        height: 0,
+        frame_rate: 0.0,
+        label: camera.label.clone(),
+        surface: None,
+        device_id: Some(camera.id.clone()),
+    };
+    start_video(
+        &app,
+        &media,
+        Origin::Camera(camera),
+        options.limits(30.0),
+        info,
+    )
+    .await
+}
+
+async fn start_video<R: Runtime>(
+    app: &AppHandle<R>,
+    media: &Media,
+    origin: Origin,
+    limits: Limits,
+    info: VideoInfo,
+) -> Result<VideoInfo, MediaError> {
     let over = Arc::new(AtomicBool::new(false));
-    let on_end = ended(&app, &id, &over);
-    let (share, (width, height)) = ScreenShare::start(cast, limits, on_end).await?;
+    let on_end = ended(app, &info.id, &over);
+    let (video, (width, height)) = Video::start(origin, limits, on_end).await?;
     app.state::<WebrtcState>()
-        .register_source(&id, share.clone());
-    media.screens.lock().unwrap().insert(id.clone(), share);
-    release_if_over(&app, &id, &over);
-    Ok(Screen {
-        id,
+        .register_source(&info.id, video.clone());
+    media.videos.lock().unwrap().insert(info.id.clone(), video);
+    release_if_over(app, &info.id, &over);
+    Ok(VideoInfo {
         width,
         height,
-        frame_rate: fps,
-        surface: if window { "window" } else { "monitor" },
-        label: if window {
-            "Janela compartilhada"
-        } else {
-            "Tela compartilhada"
-        },
+        frame_rate: limits.fps,
+        ..info
     })
 }
 
@@ -172,8 +256,7 @@ pub async fn native_audio_start<R: Runtime>(
     app: AppHandle<R>,
     media: State<'_, Media>,
 ) -> Result<String, MediaError> {
-    gstreamer::init()
-        .map_err(|error| MediaError::not_supported(format!("O GStreamer não iniciou. {error}")))?;
+    start_gstreamer()?;
     let id = media.next_id("audio");
     let over = Arc::new(AtomicBool::new(false));
     let on_end = ended(&app, &id, &over);
@@ -217,9 +300,9 @@ pub fn native_source_stop<R: Runtime>(app: AppHandle<R>, id: String) {
 fn release<R: Runtime>(app: &AppHandle<R>, id: &str) {
     app.state::<WebrtcState>().unregister_source(id);
     let media = app.state::<Media>();
-    let screen = media.screens.lock().unwrap().remove(id);
-    if let Some(screen) = screen {
-        screen.stop();
+    let video = media.videos.lock().unwrap().remove(id);
+    if let Some(video) = video {
+        video.stop();
     }
     let audio = media.audio.lock().unwrap().remove(id);
     if let Some(audio) = audio {
@@ -241,9 +324,9 @@ pub fn shutdown<R: Runtime>(app: &AppHandle<R>) {
 pub fn release_all<R: Runtime>(app: &AppHandle<R>) {
     let media = app.state::<Media>();
     let ids: Vec<String> = {
-        let screens = media.screens.lock().unwrap();
+        let videos = media.videos.lock().unwrap();
         let audio = media.audio.lock().unwrap();
-        screens.keys().chain(audio.keys()).cloned().collect()
+        videos.keys().chain(audio.keys()).cloned().collect()
     };
     for id in ids {
         release(app, &id);

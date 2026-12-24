@@ -1,5 +1,5 @@
-// Linux (Tauri): a tela e o áudio do computador são capturados e codificados em
-// Rust e vão direto ao WebRTC. Aqui a página recebe faixas que os representam,
+// Linux (Tauri): a tela, a câmera e o áudio do computador são capturados e
+// codificados em Rust e vão direto ao WebRTC. Aqui a página recebe faixas que os representam,
 // então o resto da interface e o LiveKit funcionam como nos outros sistemas.
 (() => {
   const media = window.__tauriNativeMedia;
@@ -49,13 +49,12 @@
     return n > 0 ? n : null;
   };
 
-  // No protótipo, e não em navigator.mediaDevices: o WebKit descarta e recria esse
-  // objeto na limpeza de memória, e uma troca feita nele sumiria junto.
-  MediaDevices.prototype.getDisplayMedia = async (options = {}) => {
-    const video = typeof options.video === 'object' && options.video ? options.video : {};
-    let screen;
+  async function capture(command, constraints, args = {}) {
+    const video = typeof constraints === 'object' && constraints ? constraints : {};
+    let source;
     try {
-      screen = await invoke('native_screen_start', {
+      source = await invoke(command, {
+        ...args,
         options: {
           maxWidth: limit(video.width),
           maxHeight: limit(video.height),
@@ -65,15 +64,31 @@
     } catch (error) {
       throw toError(error);
     }
-    const track = media.nativeVideoTrack(screen.id, {
-      width: screen.width,
-      height: screen.height,
-      frameRate: screen.frameRate,
-      displaySurface: screen.surface,
+    const { id, label, width, height, frameRate, surface, deviceId } = source;
+    const track = media.nativeVideoTrack(id, {
+      width, height, frameRate, ...(surface ? { displaySurface: surface } : { deviceId }),
     });
-    Object.defineProperty(track, 'label', { value: screen.label });
-    return new MediaStream([represent(screen.id, track)]);
-  };
+    Object.defineProperty(track, 'label', { value: label });
+    return new MediaStream([represent(id, track)]);
+  }
+
+  // No protótipo, e não em navigator.mediaDevices: o WebKit descarta e recria esse
+  // objeto na limpeza de memória, e uma troca feita nele sumiria junto.
+  Object.assign(MediaDevices.prototype, {
+    getDisplayMedia: async (options = {}) => capture('native_screen_start', options.video),
+    // O app só abre a câmera; o microfone nunca é usado.
+    getUserMedia: async ({ video } = {}) => {
+      if (!video) throw new DOMException('Só a câmera está disponível.', 'NotSupportedError');
+      return capture('native_camera_start', video, { device: video.deviceId?.exact || null });
+    },
+    enumerateDevices: async () => {
+      const cameras = await invoke('native_camera_list').catch((error) => { throw toError(error); });
+      return cameras.map(({ id, label }) => ({ kind: 'videoinput', deviceId: id, groupId: '', label }));
+    },
+  });
+  // Ao carregar, o LiveKit embrulha o getUserMedia do objeto atual, e o embrulho
+  // esconderia o do protótipo até o objeto ser recriado.
+  delete navigator.mediaDevices?.getUserMedia;
 
   // O encoder nativo oferece estes codecs, em uma camada só.
   window.api.nativeVideoCodecs = ['h264', 'vp8'];
@@ -86,5 +101,5 @@
     }
   };
   // A prévia decodifica o mesmo vídeo que vai para a sala, só enquanto aparece.
-  window.api.setScreenPreview = (track, enabled) => track?.__tauriNative?.setPreview?.(enabled);
+  window.api.setPreview = (track, enabled) => track?.__tauriNative?.setPreview?.(enabled);
 })();

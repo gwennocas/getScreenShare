@@ -702,17 +702,6 @@ fn main() {
     };
     let builder = tauri::Builder::default();
     #[cfg(target_os = "linux")]
-    let builder = builder.on_permission_request(|webview, kind| match kind {
-        // A tela não passa por aqui: a captura é nativa. `Other` inclui a lista
-        // de câmeras, que sem permissão vem sem nomes.
-        tauri::webview::PermissionKind::Camera | tauri::webview::PermissionKind::Other
-            if webview.label() == "main" =>
-        {
-            tauri::webview::PermissionResponse::Allow
-        }
-        _ => tauri::webview::PermissionResponse::Default,
-    });
-    #[cfg(target_os = "linux")]
     let builder = builder
         .plugin(tauri_plugin_webrtc::init())
         .manage(linux::Media::default())
@@ -740,6 +729,10 @@ fn main() {
             stop_screen_audio,
             #[cfg(target_os = "linux")]
             linux::native_screen_start,
+            #[cfg(target_os = "linux")]
+            linux::native_camera_list,
+            #[cfg(target_os = "linux")]
+            linux::native_camera_start,
             #[cfg(target_os = "linux")]
             linux::native_audio_start,
             #[cfg(target_os = "linux")]

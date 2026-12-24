@@ -740,7 +740,11 @@ async function detectCameras() {
   els.cameraPickerStart.disabled = true;
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    // O navegador só diz o nome das câmeras depois da permissão. No Linux, a
+    // lista vem do próprio app e já está completa.
+    if (!window.api.nativeVideoCodecs) {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
     await listCameras();
     els.cameraHint.textContent = 'Escolha o dispositivo. A câmera será mostrada sem o microfone.';
   } catch (err) {
@@ -772,11 +776,14 @@ async function startCamera() {
       return;
     }
     localCameraTrack = pub.track;
-    pub.track.mediaStreamTrack.addEventListener('ended', () => {
-      if (localCameraTrack === pub.track) void stopCamera();
+    pub.track.mediaStreamTrack.addEventListener('ended', ({ reason }) => {
+      if (localCameraTrack !== pub.track) return;
+      if (reason) toast(reason, { kind: 'warn' });
+      void stopCamera();
     }, { once: true });
     saveSettings({ cameraDeviceId: deviceId });
     addTile(activeRoom.localParticipant, pub.track, Track.Source.Camera);
+    previewCamera();
     els.cameraPicker.close();
     els.camera.hidden = true;
     els.cameraStop.hidden = false;
@@ -790,6 +797,13 @@ async function startCamera() {
     cameraBusy = false;
     els.camera.disabled = false;
   }
+}
+
+// A própria câmera, só enquanto a janela aparece.
+function previewCamera() {
+  if (!localCameraTrack) return;
+  window.api.setPreview?.(localCameraTrack.mediaStreamTrack, !document.hidden)
+    ?.catch((err) => console.warn('Prévia da câmera:', err));
 }
 
 async function stopCamera() {
@@ -1168,7 +1182,7 @@ function watchShareCapture(track, capture) {
 }
 
 function showPreviewOf(track, enabled) {
-  window.api.setScreenPreview?.(track.mediaStreamTrack, enabled)?.catch((err) => console.warn('Prévia:', err));
+  window.api.setPreview?.(track.mediaStreamTrack, enabled)?.catch((err) => console.warn('Prévia:', err));
 }
 
 async function switchShare() {
@@ -1492,6 +1506,7 @@ function init(importedSettings) {
   });
   els.camera.addEventListener('click', openCameraPicker);
   els.cameraStop.addEventListener('click', stopCamera);
+  document.addEventListener('visibilitychange', previewCamera);
   els.cameraPickerStart.addEventListener('click', startCamera);
   els.cameraDetect.addEventListener('click', detectCameras);
   els.cameraPickerCancel.addEventListener('click', () => els.cameraPicker.close());
