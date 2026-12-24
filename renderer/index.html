@@ -285,11 +285,13 @@
             <option value="vp9">VP9 (usa o processador)</option>
           </select>
         </label>
-        <label class="check">
-          <input type="checkbox" id="st-simulcast" />
-          <span>Enviar várias qualidades (simulcast)</span>
-        </label>
-        <p class="hint">Ligado, quem tem internet ruim recebe uma versão menor. Desligado, o envio fica mais leve e é mais provável que a placa de vídeo faça a codificação.</p>
+        <div id="st-simulcast-option">
+          <label class="check">
+            <input type="checkbox" id="st-simulcast" />
+            <span>Enviar várias qualidades (simulcast)</span>
+          </label>
+          <p class="hint">Ligado, quem tem internet ruim recebe uma versão menor. Desligado, o envio fica mais leve e é mais provável que a placa de vídeo faça a codificação.</p>
+        </div>
       </section>
 
       <section>
@@ -336,6 +338,7 @@
 
   <script src="../node_modules/livekit-client/dist/livekit-client.umd.js"></script>
   <script src="js/tauri-api.js"></script>
+  <script src="js/native-media.js"></script>
   <script src="js/encoder.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/stats.js"></script>

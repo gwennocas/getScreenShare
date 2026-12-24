@@ -1,0 +1,624 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PermissionFile",
+  "description": "Permission file that can define a default permission, a set of permissions or a list of inlined permissions.",
+  "type": "object",
+  "properties": {
+    "default": {
+      "description": "The default permission set for the plugin",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/DefaultPermission"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "set": {
+      "description": "A list of permissions sets defined",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PermissionSet"
+      }
+    },
+    "permission": {
+      "description": "A list of inlined permissions",
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Permission"
+      }
+    }
+  },
+  "definitions": {
+    "DefaultPermission": {
+      "description": "The default permission set of the plugin.\n\nWorks similarly to a permission with the \"default\" identifier.",
+      "type": "object",
+      "required": [
+        "permissions"
+      ],
+      "properties": {
+        "version": {
+          "description": "The version of the permission.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 1.0
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does. Tauri convention is to use `<h4>` headings in markdown content for Tauri documentation generation purposes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "All permissions this set contains.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PermissionSet": {
+      "description": "A set of direct permissions grouped together under a new name.",
+      "type": "object",
+      "required": [
+        "description",
+        "identifier",
+        "permissions"
+      ],
+      "properties": {
+        "identifier": {
+          "description": "A unique identifier for the permission.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does.",
+          "type": "string"
+        },
+        "permissions": {
+          "description": "All permissions this set contains.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PermissionKind"
+          }
+        }
+      }
+    },
+    "Permission": {
+      "description": "Descriptions of explicit privileges of commands.\n\nIt can enable commands to be accessible in the frontend of the application.\n\nIf the scope is defined it can be used to fine grain control the access of individual or multiple commands.",
+      "type": "object",
+      "required": [
+        "identifier"
+      ],
+      "properties": {
+        "version": {
+          "description": "The version of the permission.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 1.0
+        },
+        "identifier": {
+          "description": "A unique identifier for the permission.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does. Tauri internal convention is to use `<h4>` headings in markdown content for Tauri documentation generation purposes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commands": {
+          "description": "Allowed or denied commands when using this permission.",
+          "default": {
+            "allow": [],
+            "deny": []
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/Commands"
+            }
+          ]
+        },
+        "scope": {
+          "description": "Allowed or denied scoped when using this permission.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Scopes"
+            }
+          ]
+        },
+        "platforms": {
+          "description": "Target platforms this permission applies. By default all platforms are affected by this permission.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Target"
+          }
+        }
+      }
+    },
+    "Commands": {
+      "description": "Allowed and denied commands inside a permission.\n\nIf two commands clash inside of `allow` and `deny`, it should be denied by default.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Allowed command.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "description": "Denied command, which takes priority.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Scopes": {
+      "description": "An argument for fine grained behavior control of Tauri commands.\n\nIt can be of any serde serializable type and is used to allow or prevent certain actions inside a Tauri command. The configured scope is passed to the command and will be enforced by the command implementation.\n\n## Example\n\n```json { \"allow\": [{ \"path\": \"$HOME/**\" }], \"deny\": [{ \"path\": \"$HOME/secret.txt\" }] } ```",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Data that defines what is allowed by the scope.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        },
+        "deny": {
+          "description": "Data that defines what is denied by the scope. This should be prioritized by validation logic.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        }
+      }
+    },
+    "Value": {
+      "description": "All supported ACL values.",
+      "anyOf": [
+        {
+          "description": "Represents a null JSON value.",
+          "type": "null"
+        },
+        {
+          "description": "Represents a [`bool`].",
+          "type": "boolean"
+        },
+        {
+          "description": "Represents a valid ACL [`Number`].",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Number"
+            }
+          ]
+        },
+        {
+          "description": "Represents a [`String`].",
+          "type": "string"
+        },
+        {
+          "description": "Represents a list of other [`Value`]s.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        },
+        {
+          "description": "Represents a map of [`String`] keys to [`Value`]s.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Value"
+          }
+        }
+      ]
+    },
+    "Number": {
+      "description": "A valid ACL number.",
+      "anyOf": [
+        {
+          "description": "Represents an [`i64`].",
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "description": "Represents a [`f64`].",
+          "type": "number",
+          "format": "double"
+        }
+      ]
+    },
+    "Target": {
+      "description": "Platform target.",
+      "oneOf": [
+        {
+          "description": "MacOS.",
+          "type": "string",
+          "enum": [
+            "macOS"
+          ]
+        },
+        {
+          "description": "Windows.",
+          "type": "string",
+          "enum": [
+            "windows"
+          ]
+        },
+        {
+          "description": "Linux.",
+          "type": "string",
+          "enum": [
+            "linux"
+          ]
+        },
+        {
+          "description": "Android.",
+          "type": "string",
+          "enum": [
+            "android"
+          ]
+        },
+        {
+          "description": "iOS.",
+          "type": "string",
+          "enum": [
+            "iOS"
+          ]
+        }
+      ]
+    },
+    "PermissionKind": {
+      "type": "string",
+      "oneOf": [
+        {
+          "description": "Enables the audio_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-push",
+          "markdownDescription": "Enables the audio_push command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-push",
+          "markdownDescription": "Denies the audio_push command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dc_buffered_amount command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dc-buffered-amount",
+          "markdownDescription": "Enables the dc_buffered_amount command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dc_buffered_amount command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dc-buffered-amount",
+          "markdownDescription": "Denies the dc_buffered_amount command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dc_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dc-close",
+          "markdownDescription": "Enables the dc_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dc_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dc-close",
+          "markdownDescription": "Denies the dc_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dc_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dc-create",
+          "markdownDescription": "Enables the dc_create command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dc_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dc-create",
+          "markdownDescription": "Denies the dc_create command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dc_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dc-send",
+          "markdownDescription": "Enables the dc_send command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dc_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dc-send",
+          "markdownDescription": "Denies the dc_send command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dc_set_threshold command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dc-set-threshold",
+          "markdownDescription": "Enables the dc_set_threshold command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dc_set_threshold command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dc-set-threshold",
+          "markdownDescription": "Denies the dc_set_threshold command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the media_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-media-push",
+          "markdownDescription": "Enables the media_push command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the media_push command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-media-push",
+          "markdownDescription": "Denies the media_push command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the native_attach command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-native-attach",
+          "markdownDescription": "Enables the native_attach command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the native_attach command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-native-attach",
+          "markdownDescription": "Denies the native_attach command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the native_detach command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-native-detach",
+          "markdownDescription": "Enables the native_detach command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the native_detach command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-native-detach",
+          "markdownDescription": "Denies the native_detach command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the native_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-native-preview",
+          "markdownDescription": "Enables the native_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the native_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-native-preview",
+          "markdownDescription": "Denies the native_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the native_stats command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-native-stats",
+          "markdownDescription": "Enables the native_stats command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the native_stats command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-native-stats",
+          "markdownDescription": "Denies the native_stats command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_add_ice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-add-ice",
+          "markdownDescription": "Enables the pc_add_ice command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_add_ice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-add-ice",
+          "markdownDescription": "Denies the pc_add_ice command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_audio_processing command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-audio-processing",
+          "markdownDescription": "Enables the pc_audio_processing command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_audio_processing command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-audio-processing",
+          "markdownDescription": "Denies the pc_audio_processing command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-close",
+          "markdownDescription": "Enables the pc_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-close",
+          "markdownDescription": "Denies the pc_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-create",
+          "markdownDescription": "Enables the pc_create command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-create",
+          "markdownDescription": "Denies the pc_create command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_create_answer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-create-answer",
+          "markdownDescription": "Enables the pc_create_answer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_create_answer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-create-answer",
+          "markdownDescription": "Denies the pc_create_answer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_create_offer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-create-offer",
+          "markdownDescription": "Enables the pc_create_offer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_create_offer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-create-offer",
+          "markdownDescription": "Denies the pc_create_offer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_get_stats command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-get-stats",
+          "markdownDescription": "Enables the pc_get_stats command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_get_stats command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-get-stats",
+          "markdownDescription": "Denies the pc_get_stats command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_insert_dtmf command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-insert-dtmf",
+          "markdownDescription": "Enables the pc_insert_dtmf command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_insert_dtmf command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-insert-dtmf",
+          "markdownDescription": "Denies the pc_insert_dtmf command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_request_keyframe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-request-keyframe",
+          "markdownDescription": "Enables the pc_request_keyframe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_request_keyframe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-request-keyframe",
+          "markdownDescription": "Denies the pc_request_keyframe command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_restart_ice command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-restart-ice",
+          "markdownDescription": "Enables the pc_restart_ice command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_restart_ice command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-restart-ice",
+          "markdownDescription": "Denies the pc_restart_ice command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_set_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-set-local",
+          "markdownDescription": "Enables the pc_set_local command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_set_local command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-set-local",
+          "markdownDescription": "Denies the pc_set_local command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_set_remote command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-set-remote",
+          "markdownDescription": "Enables the pc_set_remote command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_set_remote command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-set-remote",
+          "markdownDescription": "Denies the pc_set_remote command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_set_transform command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-set-transform",
+          "markdownDescription": "Enables the pc_set_transform command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_set_transform command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-set-transform",
+          "markdownDescription": "Denies the pc_set_transform command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pc_upsert_transceiver command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pc-upsert-transceiver",
+          "markdownDescription": "Enables the pc_upsert_transceiver command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pc_upsert_transceiver command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pc-upsert-transceiver",
+          "markdownDescription": "Denies the pc_upsert_transceiver command without any pre-configured scope."
+        },
+        {
+          "description": "Peer connections, data channels and media transport. Capture stays governed by the webview's own getUserMedia permissions.\n#### This default permission set includes:\n\n- `allow-peer`\n- `allow-data`\n- `allow-media`",
+          "type": "string",
+          "const": "default",
+          "markdownDescription": "Peer connections, data channels and media transport. Capture stays governed by the webview's own getUserMedia permissions.\n#### This default permission set includes:\n\n- `allow-peer`\n- `allow-data`\n- `allow-media`"
+        },
+        {
+          "description": "Create and negotiate peer connections.\n#### This permission set includes:\n\n- `allow-pc-create`\n- `allow-pc-create-offer`\n- `allow-pc-create-answer`\n- `allow-pc-set-local`\n- `allow-pc-set-remote`\n- `allow-pc-add-ice`\n- `allow-pc-get-stats`\n- `allow-pc-close`\n- `allow-pc-restart-ice`",
+          "type": "string",
+          "const": "allow-peer",
+          "markdownDescription": "Create and negotiate peer connections.\n#### This permission set includes:\n\n- `allow-pc-create`\n- `allow-pc-create-offer`\n- `allow-pc-create-answer`\n- `allow-pc-set-local`\n- `allow-pc-set-remote`\n- `allow-pc-add-ice`\n- `allow-pc-get-stats`\n- `allow-pc-close`\n- `allow-pc-restart-ice`"
+        },
+        {
+          "description": "Create and use data channels.\n#### This permission set includes:\n\n- `allow-dc-create`\n- `allow-dc-send`\n- `allow-dc-close`\n- `allow-dc-buffered-amount`\n- `allow-dc-set-threshold`",
+          "type": "string",
+          "const": "allow-data",
+          "markdownDescription": "Create and use data channels.\n#### This permission set includes:\n\n- `allow-dc-create`\n- `allow-dc-send`\n- `allow-dc-close`\n- `allow-dc-buffered-amount`\n- `allow-dc-set-threshold`"
+        },
+        {
+          "description": "Send and receive encoded media on transceivers.\n#### This permission set includes:\n\n- `allow-pc-upsert-transceiver`\n- `allow-pc-request-keyframe`\n- `allow-pc-set-transform`\n- `allow-pc-insert-dtmf`\n- `allow-pc-audio-processing`\n- `allow-media-push`\n- `allow-audio-push`\n- `allow-native-attach`\n- `allow-native-detach`\n- `allow-native-stats`\n- `allow-native-preview`",
+          "type": "string",
+          "const": "allow-media",
+          "markdownDescription": "Send and receive encoded media on transceivers.\n#### This permission set includes:\n\n- `allow-pc-upsert-transceiver`\n- `allow-pc-request-keyframe`\n- `allow-pc-set-transform`\n- `allow-pc-insert-dtmf`\n- `allow-pc-audio-processing`\n- `allow-media-push`\n- `allow-audio-push`\n- `allow-native-attach`\n- `allow-native-detach`\n- `allow-native-stats`\n- `allow-native-preview`"
+        }
+      ]
+    }
+  }
+}

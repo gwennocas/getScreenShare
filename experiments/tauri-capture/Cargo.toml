@@ -15,10 +15,16 @@ png = "0.17"
 semver = "1"
 sha2 = "0.10"
 tempfile = "3"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11", default-features = false, features = ["turn-tls-ring"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["tokio", "screencast"] }
+futures-util = { version = "0.3", default-features = false }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+pipewire = "0.10.1"
+tauri-plugin-webrtc = { path = "vendor/tauri-plugin-webrtc", default-features = false, features = ["turn-tls-ring"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"

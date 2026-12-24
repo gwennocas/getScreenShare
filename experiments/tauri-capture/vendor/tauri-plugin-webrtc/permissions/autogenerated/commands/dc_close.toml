@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-dc-close"
+description = "Enables the dc_close command without any pre-configured scope."
+commands.allow = ["dc_close"]
+
+[[permission]]
+identifier = "deny-dc-close"
+description = "Denies the dc_close command without any pre-configured scope."
+commands.deny = ["dc_close"]

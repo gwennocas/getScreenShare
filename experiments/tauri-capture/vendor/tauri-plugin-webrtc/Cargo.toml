@@ -1,0 +1,31 @@
+[package]
+name = "tauri-plugin-webrtc"
+description = "WebRTC for Tauri on Linux via a standards-shaped JS shim over a pure Rust engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.91"
+links = "tauri-plugin-webrtc"
+
+[dependencies]
+tauri = { version = "2" }
+# The WebRTC engine: https://github.com/crabnebula-dev/qrtc
+qrtc = { path = "../qrtc", version = "0.1.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+log = "0.4"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[features]
+default = ["turn-tls-ring", "pq-moduletto"]
+# TURN over TLS (turns:) with ring (compiles C and assembly).
+turn-tls-ring = ["qrtc/turn-tls-ring"]
+# TURN over TLS with the pure-Rust RustCrypto provider (pre-release).
+turn-tls-rustcrypto = ["qrtc/turn-tls-rustcrypto"]
+# Post-quantum key agreement (X25519MLKEM768) for DTLS 1.3 and TURN over TLS,
+# with moduletto (default) or RustCrypto ml-kem. See the qrtc README.
+pq-hybrid = ["qrtc/pq-hybrid"]
+pq-moduletto = ["qrtc/pq-moduletto"]

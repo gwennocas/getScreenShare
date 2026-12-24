@@ -1,23 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
-
-#[cfg(target_os = "linux")]
-use std::{
-    process::Child,
-    sync::{Mutex, OnceLock},
-};
 
 mod instance;
 #[cfg(windows)]
 #[path = "../../egui-probe/src/settings.rs"]
 mod legacy_settings;
+#[cfg(target_os = "linux")]
+mod linux;
 mod updater;
 
 #[cfg(windows)]
@@ -48,19 +43,9 @@ struct ErrorResponse {
     error: Option<String>,
 }
 
-#[cfg(not(windows))]
-#[derive(Deserialize)]
-struct LegacySettings {
-    name: Option<String>,
-    room: Option<String>,
-    server: Option<String>,
-    share_audio: Option<bool>,
-    fps_mode: Option<u8>,
-    show_stats: Option<bool>,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct ClientSettings {
     name: String,
     room: String,
@@ -82,9 +67,6 @@ struct Source {
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static EXITING: AtomicBool = AtomicBool::new(false);
-
-#[cfg(target_os = "linux")]
-static LINUX_SCREEN_AUDIO: OnceLock<Mutex<Option<(Child, Arc<AtomicBool>)>>> = OnceLock::new();
 
 struct UpdateState {
     available: Option<updater::Available>,
@@ -131,7 +113,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let activation_app = app.handle().clone();
     instance::listen_for_activation(move || show_window(&activation_app));
 
-    if let Ok(icon) = tray_image() {
+    if let Some(icon) = tray_image().ok().filter(|_| tray_supported()) {
         if let (Ok(show), Ok(quit)) = (
             MenuItem::with_id(app, "show", "Abrir getScreenShare", true, None::<&str>),
             MenuItem::with_id(app, "quit", "Sair", true, None::<&str>),
@@ -175,7 +157,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let tray_window = window.clone();
         window.on_window_event(move |event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if TRAY_AVAILABLE.load(Ordering::Acquire) && !EXITING.load(Ordering::Acquire) {
+                if hides_to_tray() {
                     api.prevent_close();
                     let _ = tray_window.hide();
                 } else {
@@ -209,6 +191,21 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     Ok(())
+}
+
+fn tray_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::desktop::tray_library();
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+/// Fechar só esconde a janela quando dá para voltar a ela pela bandeja.
+fn hides_to_tray() -> bool {
+    let available = TRAY_AVAILABLE.load(Ordering::Acquire) && !EXITING.load(Ordering::Acquire);
+    #[cfg(target_os = "linux")]
+    let available = available && linux::desktop::tray_visible();
+    available
 }
 
 fn tray_image() -> Result<tauri::image::Image<'static>, Box<dyn std::error::Error>> {
@@ -344,9 +341,10 @@ async fn check_server(server_url: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn load_legacy_settings() -> Result<Option<serde_json::Value>, String> {
+fn load_legacy_settings(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
     #[cfg(windows)]
     {
+        let _ = app;
         let path = legacy_settings::path()?;
         let saved = legacy_settings::read(&path)?;
         let access_code = legacy_settings::unprotect(&saved.protected_code).unwrap_or_default();
@@ -363,39 +361,26 @@ fn load_legacy_settings() -> Result<Option<serde_json::Value>, String> {
     }
     #[cfg(not(windows))]
     {
-        let Some(app_data) = std::env::var_os("APPDATA") else {
-            return Ok(None);
-        };
-        let path = std::path::PathBuf::from(app_data)
-            .join("getscreenshare")
-            .join("native-settings.json");
-        let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err("Não foi possível importar as configurações anteriores.".into()),
-        };
-        let saved: LegacySettings = serde_json::from_slice(&bytes)
-            .map_err(|_| "As configurações anteriores estão inválidas.".to_string())?;
-        let quality = if saved.fps_mode.unwrap_or(0) == 1 {
-            "1080p60"
-        } else {
-            "1080p30"
-        };
-        Ok(Some(serde_json::json!({
-            "name": saved.name.unwrap_or_default(),
-            "room": saved.room.unwrap_or_default(),
-            "serverUrl": saved.server.unwrap_or_default(),
-            "shareAudio": saved.share_audio.unwrap_or(false),
-            "quality": quality,
-            "showStats": saved.show_stats.unwrap_or(true),
-        })))
+        // Aqui as demais preferências ficam na própria página.
+        #[cfg(target_os = "linux")]
+        if let Some(code) = app
+            .path()
+            .app_config_dir()
+            .ok()
+            .and_then(|directory| linux::desktop::load_access_code(&directory))
+        {
+            return Ok(Some(serde_json::json!({ "accessCode": code })));
+        }
+        let _ = app;
+        Ok(None)
     }
 }
 
 #[tauri::command]
-fn save_native_settings(settings: ClientSettings) -> Result<bool, String> {
+fn save_native_settings(app: AppHandle, settings: ClientSettings) -> Result<bool, String> {
     #[cfg(windows)]
     {
+        let _ = app;
         let path = legacy_settings::path()?;
         legacy_settings::write(
             &path,
@@ -412,9 +397,16 @@ fn save_native_settings(settings: ClientSettings) -> Result<bool, String> {
         )?;
         return Ok(true);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        let _ = settings;
+        let directory = app.path().app_config_dir().map_err(|e| e.to_string())?;
+        linux::desktop::save_access_code(&directory, &settings.access_code)
+            .map_err(|error| format!("Não foi possível guardar o código de acesso. {error}"))?;
+        Ok(true)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (app, settings);
         Ok(false)
     }
 }
@@ -470,138 +462,8 @@ async fn start_screen_audio(app: AppHandle) -> Result<bool, String> {
         }
         return Ok(true);
     }
-    #[cfg(target_os = "linux")]
-    {
-        use std::{
-            io::{Read, ErrorKind},
-            process::{Command, Stdio},
-            sync::atomic::Ordering as AtomicOrdering,
-        };
-
-        const BLOCK_SIZE: usize = 3_840;
-        let capture = LINUX_SCREEN_AUDIO.get_or_init(|| Mutex::new(None));
-        let mut state = capture
-            .lock()
-            .map_err(|_| "A captura de áudio está ocupada.".to_string())?;
-        if let Some((_, active)) = state.as_ref() {
-            if active.load(AtomicOrdering::Acquire) {
-                return Ok(true);
-            }
-        }
-        if let Some((mut old_child, _)) = state.take() {
-            let _ = old_child.kill();
-            let _ = old_child.wait();
-        }
-
-        let mut child = Command::new("parec")
-            .args([
-                "--raw",
-                "--format=float32le",
-                "--rate=48000",
-                "--channels=2",
-                "--device=@DEFAULT_MONITOR@",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| {
-                if error.kind() == ErrorKind::NotFound {
-                    "O comando parec não está instalado. Instale pulseaudio-utils e confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.".to_string()
-                } else {
-                    format!("Não foi possível iniciar a captura de áudio: {error}")
-                }
-            })?;
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or("Não foi possível abrir o fluxo de áudio.")?;
-        let mut stderr = child
-            .stderr
-            .take()
-            .ok_or("Não foi possível ler o estado da captura de áudio.")?;
-        let stderr_text = Arc::new(Mutex::new(String::new()));
-        let stderr_copy = stderr_text.clone();
-        std::thread::spawn(move || {
-            let mut buffer = [0u8; 512];
-            loop {
-                match stderr.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(length) => {
-                        if let Ok(mut text) = stderr_copy.lock() {
-                            text.push_str(&String::from_utf8_lossy(&buffer[..length]));
-                            if text.len() > 1_200 {
-                                let excess = text.len() - 1_200;
-                                let mut start = excess;
-                                while !text.is_char_boundary(start) {
-                                    start += 1;
-                                }
-                                text.drain(..start);
-                            }
-                        }
-                    }
-                }
-            }
-        });
-
-        let active = Arc::new(AtomicBool::new(true));
-        let reader_active = active.clone();
-        let error_app = app.clone();
-        let reader_error = stderr_text.clone();
-        std::thread::spawn(move || {
-            let mut buffer = [0u8; 8_192];
-            let mut pending = Vec::with_capacity(BLOCK_SIZE * 2);
-            let mut failed = false;
-            while reader_active.load(AtomicOrdering::Acquire) {
-                let length = match stdout.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(length) => length,
-                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                    Err(_) => {
-                        failed = true;
-                        break;
-                    }
-                };
-                pending.extend_from_slice(&buffer[..length]);
-                while pending.len() >= BLOCK_SIZE {
-                    let block = pending.drain(..BLOCK_SIZE).collect::<Vec<_>>();
-                    let _ = error_app.emit("screen-audio-chunk", block);
-                }
-            }
-            if reader_active.swap(false, AtomicOrdering::AcqRel) {
-                let detail = reader_error
-                    .lock()
-                    .map(|text| text.trim().to_string())
-                    .unwrap_or_default();
-                let message = if !detail.is_empty() {
-                    format!("A captura de áudio foi interrompida. {detail}")
-                } else if failed {
-                    "A captura de áudio encontrou um erro de leitura.".to_string()
-                } else {
-                    "A captura de áudio foi interrompida pelo sistema.".to_string()
-                };
-                let _ = error_app.emit("screen-audio-error", message);
-            }
-        });
-
-        *state = Some((child, active.clone()));
-        drop(state);
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        if !active.load(AtomicOrdering::Acquire) {
-            let detail = stderr_text
-                .lock()
-                .map(|text| text.trim().to_string())
-                .unwrap_or_default();
-            let message = if detail.is_empty() {
-                "Não foi possível capturar o áudio do sistema. Confirme que PulseAudio ou PipeWire com pipewire-pulse está ativo.".to_string()
-            } else {
-                format!("Não foi possível capturar o áudio do sistema. {detail}")
-            };
-            return Err(message);
-        }
-        Ok(true)
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    // No Linux o áudio não passa pela página: veja linux::native_audio_start.
+    #[cfg(not(windows))]
     {
         let _ = app;
         Err("O compartilhamento de áudio do computador não está disponível nesta plataforma.".into())
@@ -612,16 +474,6 @@ async fn start_screen_audio(app: AppHandle) -> Result<bool, String> {
 fn stop_screen_audio() -> bool {
     #[cfg(windows)]
     wasapi::stop();
-    #[cfg(target_os = "linux")]
-    if let Some(capture) = LINUX_SCREEN_AUDIO.get() {
-        if let Ok(mut state) = capture.lock() {
-            if let Some((mut child, active)) = state.take() {
-                active.store(false, Ordering::Release);
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
-    }
     true
 }
 
@@ -638,6 +490,9 @@ fn get_app_info(app: AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn get_gpu_status() -> serde_json::Value {
+    #[cfg(target_os = "linux")]
+    return linux::encoder_status();
+    #[cfg(not(target_os = "linux"))]
     serde_json::json!({ "hardwareAcceleration": true, "videoEncode": "unknown" })
 }
 
@@ -806,13 +661,27 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "linux")]
     let builder = builder.on_permission_request(|webview, kind| match kind {
-        tauri::webview::PermissionKind::DisplayCapture if webview.label() == "main" => {
+        // A tela não passa por aqui: a captura é nativa. `Other` inclui a lista
+        // de câmeras, que sem permissão vem sem nomes.
+        tauri::webview::PermissionKind::Camera | tauri::webview::PermissionKind::Other
+            if webview.label() == "main" =>
+        {
             tauri::webview::PermissionResponse::Allow
         }
         _ => tauri::webview::PermissionResponse::Default,
     });
     #[cfg(target_os = "linux")]
-    let builder = builder.plugin(tauri_plugin_webrtc::init());
+    let builder = builder
+        .plugin(tauri_plugin_webrtc::init())
+        .manage(linux::Media::default())
+        .on_page_load(|webview, payload| {
+            // Uma página recarregada perde as faixas; a captura não pode ficar.
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                linux::release_all(webview.app_handle());
+            }
+        });
+    #[cfg(target_os = "linux")]
+    linux::warm_up();
 
     builder
         .manage(std::sync::Mutex::new(UpdateState::default()))
@@ -826,6 +695,12 @@ fn main() {
             select_source,
             start_screen_audio,
             stop_screen_audio,
+            #[cfg(target_os = "linux")]
+            linux::native_screen_start,
+            #[cfg(target_os = "linux")]
+            linux::native_audio_start,
+            #[cfg(target_os = "linux")]
+            linux::native_source_stop,
             get_app_info,
             get_gpu_status,
             open_gpu_diagnostics,
@@ -834,6 +709,12 @@ fn main() {
             updater_download,
             updater_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("Falha ao iniciar getScreenShare");
+        .build(tauri::generate_context!())
+        .expect("Falha ao iniciar getScreenShare")
+        .run(|_app, _event| {
+            #[cfg(target_os = "linux")]
+            if let tauri::RunEvent::Exit = _event {
+                linux::shutdown(_app);
+            }
+        });
 }

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pc-request-keyframe"
+description = "Enables the pc_request_keyframe command without any pre-configured scope."
+commands.allow = ["pc_request_keyframe"]
+
+[[permission]]
+identifier = "deny-pc-request-keyframe"
+description = "Denies the pc_request_keyframe command without any pre-configured scope."
+commands.deny = ["pc_request_keyframe"]

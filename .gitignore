@@ -12,3 +12,5 @@ experiments/egui-probe/target/
 experiments/tauri-capture/target/
 experiments/tauri-capture/frontend/
 experiments/tauri-capture/gen/schemas/
+experiments/tauri-capture/vendor/*/Cargo.lock
+experiments/tauri-capture/vendor/*/target/

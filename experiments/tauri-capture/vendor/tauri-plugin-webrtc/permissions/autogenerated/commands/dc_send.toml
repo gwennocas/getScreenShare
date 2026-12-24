@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-dc-send"
+description = "Enables the dc_send command without any pre-configured scope."
+commands.allow = ["dc_send"]
+
+[[permission]]
+identifier = "deny-dc-send"
+description = "Denies the dc_send command without any pre-configured scope."
+commands.deny = ["dc_send"]

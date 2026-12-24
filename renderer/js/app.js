@@ -32,7 +32,7 @@ const els = {
   settings: $('settings'),
   stServerUrl: $('st-server-url'), stAccessCode:$('st-access-code'),
   stCheck: $('st-check'), stCheckResult:$('st-check-result'),
-  stCodec: $('st-codec'), stSimulcast:$('st-simulcast'), stStats: $('st-stats'), stLowLatency:$('st-lowlatency'),
+  stCodec: $('st-codec'), stSimulcast:$('st-simulcast'), stSimulcastOption: $('st-simulcast-option'), stStats: $('st-stats'), stLowLatency:$('st-lowlatency'),
   stGpu: $('st-gpu'), stGpuStatus:$('st-gpu-status'), appVersion:$('app-version'),
   settingsTabGeneral: $('settings-tab-general'), settingsTabUpdates: $('settings-tab-updates'),
   settingsPaneGeneral: $('settings-pane-general'), settingsPaneUpdates: $('settings-pane-updates'),
@@ -692,6 +692,14 @@ function updateGrid() {
     : 'Compartilhe sua tela ou ligue a câmera. Os vídeos da sala aparecem aqui.';
 }
 
+// O app do Linux codifica só nos codecs que anuncia, em uma camada.
+function videoPublishOptions() {
+  const { codec, simulcast } = getSettings();
+  const native = window.api.nativeVideoCodecs;
+  if (!native) return { videoCodec: codec, simulcast };
+  return { videoCodec: native.includes(codec) ? codec : native[0], simulcast: false };
+}
+
 // ---------- Câmera ----------
 
 async function listCameras() {
@@ -754,7 +762,7 @@ async function startCamera() {
     const pub = await activeRoom.localParticipant.setCameraEnabled(
       true,
       deviceId ? { deviceId: { exact: deviceId } } : undefined,
-      { videoCodec: getSettings().codec, simulcast: getSettings().simulcast }
+      videoPublishOptions()
     );
     if (!pub || !pub.track) throw new Error('Não foi possível publicar a câmera.');
     if (room !== activeRoom || !els.cameraPicker.open) {
@@ -924,6 +932,7 @@ async function startScreenAudioTrack() {
   };
   await stopScreenAudioTrack();
   ensureCurrent();
+  if (window.api.captureScreenAudio) return publishNativeScreenAudio(activeRoom, ensureCurrent);
 
   const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   let node = null;
@@ -994,6 +1003,34 @@ async function startScreenAudioTrack() {
   }
 }
 
+// No Linux o app já entrega uma faixa pronta, codificada em estéreo.
+async function publishNativeScreenAudio(activeRoom, ensureCurrent) {
+  const track = await window.api.captureScreenAudio();
+  try {
+    ensureCurrent();
+    await activeRoom.localParticipant.publishTrack(track, {
+      source: Track.Source.ScreenShareAudio,
+      audioPreset: { maxBitrate: 160_000 },
+      forceStereo: true,
+      dtx: false,
+      red: false,
+    });
+    ensureCurrent();
+    if (track.readyState === 'ended') throw new Error('A captura de áudio parou.');
+  } catch (err) {
+    try { await activeRoom.localParticipant.unpublishTrack(track, false); } catch (_) { /* não publicada */ }
+    track.stop();
+    throw err;
+  }
+  excludedAudioTrack = track;
+  track.addEventListener('ended', (event) => {
+    if (excludedAudioTrack !== track) return;
+    void stopScreenAudioTrack().then(() => {
+      toast(`O áudio parou; a tela continua compartilhada. ${event.reason || ''}`.trim(), { kind: 'warn' });
+    });
+  }, { once: true });
+}
+
 async function stopScreenAudioTrack() {
   // Zera o estado antes do primeiro await para tornar chamadas simultâneas idempotentes.
   const track = excludedAudioTrack;
@@ -1055,8 +1092,7 @@ async function startShare() {
         ...(q.width === 0 ? { video: { frameRate: { ideal: q.fps, max: q.fps } } } : {}),
       },
       {
-        videoCodec: s.codec,
-        simulcast: s.simulcast,
+        ...videoPublishOptions(),
         screenShareEncoding: { maxBitrate: q.bitrate, maxFramerate: q.fps },
         // Se a rede piorar, baixa a resolução em vez de travar os frames
         degradationPreference: 'maintain-framerate',
@@ -1109,6 +1145,8 @@ async function startShare() {
       publishedTrack.stop();
       onShareEnded();
     }
+    // Fechar o seletor do sistema é desistir, não um erro.
+    if (!publishedTrack && err.name === 'NotAllowedError' && (usesWaylandPortal || usesSystemPicker)) return;
     toast(`Não foi possível compartilhar. ${friendlyError(err)}`, { kind: 'error' });
   } finally {
     shareBusy = false;
@@ -1120,9 +1158,16 @@ async function startShare() {
 }
 
 function watchShareCapture(track, capture) {
-  capture.addEventListener('ended', () => {
-    if (localShareTrack === track && track.mediaStreamTrack === capture) void stopShare();
+  capture.addEventListener('ended', (event) => {
+    if (localShareTrack !== track || track.mediaStreamTrack !== capture) return;
+    void stopShare();
+    if (event.reason) toast(`A transmissão parou. ${event.reason}`, { kind: 'warn' });
   }, { once: true });
+  if (showOwnPreview) showPreviewOf(track, true);
+}
+
+function showPreviewOf(track, enabled) {
+  window.api.setScreenPreview?.(track.mediaStreamTrack, enabled)?.catch((err) => console.warn('Prévia:', err));
 }
 
 async function switchShare() {
@@ -1272,7 +1317,7 @@ function fillSettings() {
   const s = getSettings();
   els.stServerUrl.value = s.serverUrl;
   els.stAccessCode.value = s.accessCode;
-  els.stCodec.value = s.codec;
+  els.stCodec.value = videoPublishOptions().videoCodec;
   els.stSimulcast.checked = s.simulcast;
   els.stStats.checked = s.showStats;
   els.stLowLatency.checked = s.lowLatency;
@@ -1290,6 +1335,10 @@ async function refreshGpuStatus() {
   els.stGpuStatus.textContent = 'Consultando a codificação de vídeo…';
   try {
     const gpu = await window.api.getGpuStatus();
+    if ('encoder' in gpu) {
+      els.stGpuStatus.textContent = nativeEncoderStatus(gpu);
+      return;
+    }
     const enabled = ['enabled', 'enabled_on', 'enabled_force', 'enabled_force_on', 'enabled_readback'].includes(gpu.videoEncode);
     if (!gpu.hardwareAcceleration) {
       els.stGpuStatus.textContent = 'Aceleração gráfica desativada neste dispositivo. Abra o diagnóstico para mais detalhes.';
@@ -1303,6 +1352,23 @@ async function refreshGpuStatus() {
   } catch (_) {
     els.stGpuStatus.textContent = 'Não foi possível consultar a GPU. Abra o diagnóstico para mais detalhes.';
   }
+}
+
+function nativeEncoderStatus({ videoEncode, encoder }) {
+  if (videoEncode === 'enabled') return `A placa de vídeo codifica a transmissão: ${encoder}.`;
+  if (videoEncode === 'software') {
+    return `O processador codifica a transmissão (${encoder}). Para usar a placa de vídeo, instale o driver VA-API (AMD e Intel) ou NVENC (NVIDIA) e o pacote "bad" de plugins do GStreamer.`;
+  }
+  return 'Nenhum encoder de vídeo foi encontrado. Instale os pacotes "bad" e "ugly" de plugins do GStreamer para compartilhar a tela.';
+}
+
+// Tira da tela o que não muda nada neste sistema.
+function hideUnusedSettings() {
+  const native = window.api.nativeVideoCodecs;
+  if (!native) return;
+  [...els.stCodec.options].forEach((option) => { if (!native.includes(option.value)) option.remove(); });
+  els.stSimulcastOption.hidden = true;
+  els.stGpu.hidden = true;
 }
 
 function setSettingsTab(tab) {
@@ -1327,6 +1393,7 @@ async function checkServer() {
 }
 
 function bindSettings() {
+  hideUnusedSettings();
   els.settingsTabGeneral.addEventListener('click', () => setSettingsTab('general'));
   els.settingsTabUpdates.addEventListener('click', () => setSettingsTab('updates'));
   els.stServerUrl.addEventListener('input', () => saveSettings({ serverUrl: els.stServerUrl.value.trim() }));
@@ -1393,6 +1460,7 @@ function init(importedSettings) {
     showOwnPreview = !showOwnPreview;
     els.preview.textContent = showOwnPreview ? 'Esconder minha tela' : 'Mostrar minha tela';
     els.preview.setAttribute('aria-pressed', String(showOwnPreview));
+    showPreviewOf(localShareTrack, showOwnPreview);
     if (showOwnPreview) addTile(room.localParticipant, localShareTrack, Track.Source.ScreenShare);
     else removeTile(tileId(room.localParticipant, Track.Source.ScreenShare));
   });

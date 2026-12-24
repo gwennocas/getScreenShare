@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pc-create-answer"
+description = "Enables the pc_create_answer command without any pre-configured scope."
+commands.allow = ["pc_create_answer"]
+
+[[permission]]
+identifier = "deny-pc-create-answer"
+description = "Denies the pc_create_answer command without any pre-configured scope."
+commands.deny = ["pc_create_answer"]
