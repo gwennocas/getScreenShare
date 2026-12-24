@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   cameraDeviceId: '',
   showStats: true,
   lowLatency: true,
+  theme: 'sistema',     // veja THEMES em theme.js
 };
 
 let currentSettings = { ...DEFAULT_SETTINGS };

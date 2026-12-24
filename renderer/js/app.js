@@ -5,7 +5,7 @@ const { Room, RoomEvent, Track } = LivekitClient;
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ROOM_RE = /^[\p{L}\p{N}_\- ]{1,64}$/u;
-const AVATAR_COLORS = ['#a4dced', '#e58a95', '#89c7b1', '#b6a7d4', '#a4b9d8'];
+const AVATAR_TINTS = 5; // cores em style.css, uma lista por estilo
 
 const els = {
   lobby: $('lobby'), roomView: $('room-view'), roomChip:$('room-chip'),
@@ -34,8 +34,9 @@ const els = {
   stCheck: $('st-check'), stCheckResult:$('st-check-result'),
   stCodec: $('st-codec'), stSimulcast:$('st-simulcast'), stSimulcastOption: $('st-simulcast-option'), stStats: $('st-stats'), stLowLatency:$('st-lowlatency'),
   stGpu: $('st-gpu'), stGpuStatus:$('st-gpu-status'), appVersion:$('app-version'),
-  settingsTabGeneral: $('settings-tab-general'), settingsTabUpdates: $('settings-tab-updates'),
+  settingsTabGeneral: $('settings-tab-general'), settingsTabLook: $('settings-tab-look'), settingsTabUpdates: $('settings-tab-updates'),
   settingsPaneGeneral: $('settings-pane-general'), settingsPaneUpdates: $('settings-pane-updates'),
+  settingsPaneLook: $('settings-pane-look'), stThemes: $('st-themes'),
   stUpdateVersion: $('st-update-version'), stUpdateCheck: $('st-update-check'),
   stUpdateAction: $('st-update-action'), stUpdateStatus: $('st-update-status'),
   settingsClose: $('settings-close'), settingsDone:$('settings-done'),
@@ -443,7 +444,7 @@ function renderPeople() {
 
     const av = document.createElement('span');
     av.className = 'avatar';
-    av.style.background = AVATAR_COLORS[hashIndex(p.identity, AVATAR_COLORS.length)];
+    av.dataset.tint = hashIndex(p.identity, AVATAR_TINTS);
     av.textContent = (displayName(p).trim()[0] || '?').toUpperCase();
 
     const nm = document.createElement('span');
@@ -1372,11 +1373,15 @@ function hideUnusedSettings() {
 }
 
 function setSettingsTab(tab) {
-  const updates = tab === 'updates';
-  els.settingsTabGeneral.setAttribute('aria-selected', String(!updates));
-  els.settingsTabUpdates.setAttribute('aria-selected', String(updates));
-  els.settingsPaneGeneral.hidden = updates;
-  els.settingsPaneUpdates.hidden = !updates;
+  const tabs = {
+    general: [els.settingsTabGeneral, els.settingsPaneGeneral],
+    look: [els.settingsTabLook, els.settingsPaneLook],
+    updates: [els.settingsTabUpdates, els.settingsPaneUpdates],
+  };
+  Object.entries(tabs).forEach(([name, [button, pane]]) => {
+    button.setAttribute('aria-selected', String(name === tab));
+    pane.hidden = name !== tab;
+  });
 }
 
 async function checkServer() {
@@ -1395,7 +1400,12 @@ async function checkServer() {
 function bindSettings() {
   hideUnusedSettings();
   els.settingsTabGeneral.addEventListener('click', () => setSettingsTab('general'));
+  els.settingsTabLook.addEventListener('click', () => setSettingsTab('look'));
   els.settingsTabUpdates.addEventListener('click', () => setSettingsTab('updates'));
+  renderThemes(els.stThemes, (theme) => {
+    saveSettings({ theme });
+    applyTheme(theme);
+  });
   els.stServerUrl.addEventListener('input', () => saveSettings({ serverUrl: els.stServerUrl.value.trim() }));
   els.stAccessCode.addEventListener('input', () => saveSettings({ accessCode: els.stAccessCode.value }));
   els.stCodec.addEventListener('change', () => saveSettings({ codec: els.stCodec.value }));
@@ -1441,6 +1451,15 @@ function closeOnBackdrop(dialog) {
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 }
 
+/** A primeira pintura revela a janela, que nasce escondida para não piscar. */
+async function paintWindow() {
+  const paint = () => window.api.paintWindow?.(themeColors());
+  document.addEventListener('themechange', paint);
+  document.body.getBoundingClientRect(); // o layout pede as fontes
+  await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 500))]);
+  await paint();
+}
+
 function init(importedSettings) {
   const s = loadSettings(importedSettings);
   els.name.value = s.name;
@@ -1450,6 +1469,13 @@ function init(importedSettings) {
   renderRecentRooms(recentRooms.slice(0, 8));
 
   els.form.addEventListener('submit', joinRoom);
+  // Os dois pontos do mapa levam o nome de quem entra e o da sala.
+  const nameMap = () => {
+    $('map-name').textContent = els.name.value.trim().slice(0, 18) || 'você';
+    $('map-room').textContent = els.room.value.trim().slice(0, 22) || 'sala';
+  };
+  els.form.addEventListener('input', nameMap);
+  nameMap();
   els.chatForm.addEventListener('submit', sendChatMessage);
   els.leave.addEventListener('click', leaveRoom);
   els.share.addEventListener('click', () => openPicker('start'));
@@ -1516,6 +1542,7 @@ async function startApp() {
     } catch (_) { /* a sala continua disponível se a importação falhar */ }
   }
   init(importedSettings);
+  await paintWindow();
 }
 
 if (window.api?.onUpdaterStatus) void startApp();

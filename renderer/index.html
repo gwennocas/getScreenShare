@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:;" />
   <title>getScreenShare</title>
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body data-view="lobby">
@@ -76,10 +77,20 @@
 
   <!-- Entrada -->
   <section id="lobby" class="view">
+    <!-- A trilha usa as mesmas medidas de contours.svg, que é o relevo atrás dela. -->
+    <div class="map" aria-hidden="true">
+      <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+        <path id="trail" d="M850 742C826 640 846 560 880 486S970 330 1086 276 1300 262 1428 186"/>
+        <text class="trail-name" dy="-17"><textPath href="#trail" startOffset="66%">distância é só um detalhe</textPath></text>
+        <g class="mark" transform="translate(850 742)"><circle r="15"/><circle class="dot" r="6"/><text id="map-name" x="28" y="7">você</text></g>
+        <g class="mark lit" transform="translate(1428 186)"><rect x="-21" y="-17" width="42" height="28" rx="4"/><path d="M-9 20H9M0 11v9"/><text id="map-room" x="21" y="-32" text-anchor="end">sala</text></g>
+      </svg>
+    </div>
+    <div id="gutter" aria-hidden="true"></div>
     <div class="lobby-copy">
-      <span class="eyebrow"><span class="status-dot"></span> DISTÂNCIA É SÓ UM DETALHE</span>
-      <h1>Sua tela.<br />Todo mundo <em>junto.</em></h1>
-      <p class="lead">Um jogo, um filme ou só uma ideia.<br />Abra uma sala e compartilhe o momento.</p>
+      <p class="eyebrow">Distância é só um detalhe</p>
+      <h1>Sua tela. <br />Todo mundo junto.</h1>
+      <p class="lead">Um jogo, um filme ou só uma ideia. <br />Abra uma sala e compartilhe o momento.</p>
 
       <form id="join-form" autocomplete="off" novalidate>
         <label class="field">
@@ -98,8 +109,8 @@
         <h2>Salas recentes</h2>
         <ul id="recent-room-list"></ul>
       </section>
-      <p class="lobby-note">TELA + CÂMERA + ÁUDIO <span>/</span> EM TEMPO REAL</p>
     </div>
+    <p class="lobby-note">Tela, câmera e áudio em tempo real</p>
   </section>
 
   <!-- Sala -->
@@ -115,7 +126,7 @@
         <div class="chat-head"><h2>Mensagens</h2><span class="hint">da sala</span></div>
         <ol id="chat-messages" aria-live="polite" aria-label="Mensagens"></ol>
         <form id="chat-form" autocomplete="off">
-          <input id="chat-input" type="text" maxlength="400" placeholder="Escreva uma mensagem…" aria-label="Mensagem" />
+          <input id="chat-input" type="text" maxlength="400" placeholder="Mensagem" aria-label="Mensagem" />
           <button id="chat-send" class="btn primary small" type="submit">Enviar</button>
         </form>
       </section>
@@ -131,10 +142,9 @@
     </aside>
 
     <main id="stage">
-      <div class="stage-label"><span class="status-dot"></span> TELAS DA SALA</div>
       <div id="grid"></div>
       <div id="empty" class="empty">
-        <div class="empty-icon" aria-hidden="true"><svg class="i"><use href="#i-screen"/></svg><span>_</span></div>
+        <svg class="i empty-icon" aria-hidden="true"><use href="#i-screen"/></svg>
         <h2 id="empty-title">Ninguém está compartilhando</h2>
         <p id="empty-text">Compartilhe sua tela ou espere alguém começar. As telas aparecem aqui.</p>
       </div>
@@ -252,6 +262,7 @@
 
     <nav class="settings-tabs" role="tablist" aria-label="Seções das configurações">
       <button id="settings-tab-general" class="settings-tab" type="button" role="tab" aria-selected="true" aria-controls="settings-pane-general">Geral</button>
+      <button id="settings-tab-look" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-look">Aparência</button>
       <button id="settings-tab-updates" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-updates">Atualizações</button>
     </nav>
 
@@ -315,6 +326,13 @@
         </div>
         <p id="st-gpu-status" class="hint" role="status">Consultando a codificação de vídeo…</p>
         <p class="hint">A disponibilidade da GPU não garante seu uso na transmissão. O painel "Seu envio" mostra o encoder escolhido para a tela compartilhada.</p>
+      </section>
+    </div>
+
+    <div id="settings-pane-look" class="settings-body" role="tabpanel" aria-labelledby="settings-tab-look" hidden>
+      <section>
+        <h3>Estilo</h3>
+        <div id="st-themes" class="themes" role="radiogroup" aria-label="Estilo do aplicativo"></div>
       </section>
     </div>
 

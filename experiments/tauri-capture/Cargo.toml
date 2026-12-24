@@ -23,6 +23,7 @@ futures-util = { version = "0.3", default-features = false }
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 gstreamer-video = "0.25"
+gtk = "0.18"
 pipewire = "0.10.1"
 tauri-plugin-webrtc = { path = "vendor/tauri-plugin-webrtc", default-features = false, features = ["turn-tls-ring"] }
 

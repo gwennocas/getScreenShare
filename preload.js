@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 let screenAudioChunkListener = null;
 
 contextBridge.exposeInMainWorld('api', {
+  paintWindow: (style) => ipcRenderer.invoke('paint-window', style),
   copyRoomName: (roomName) => ipcRenderer.invoke('copy-room-name', roomName),
   listSources: () => ipcRenderer.invoke('list-sources'),
   selectSource: (sourceId, audio) => ipcRenderer.invoke('select-source', { sourceId, audio }),

@@ -49,7 +49,9 @@
     return n > 0 ? n : null;
   };
 
-  navigator.mediaDevices.getDisplayMedia = async (options = {}) => {
+  // No protótipo, e não em navigator.mediaDevices: o WebKit descarta e recria esse
+  // objeto na limpeza de memória, e uma troca feita nele sumiria junto.
+  MediaDevices.prototype.getDisplayMedia = async (options = {}) => {
     const video = typeof options.video === 'object' && options.video ? options.video : {};
     let screen;
     try {

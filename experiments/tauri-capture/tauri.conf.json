@@ -10,7 +10,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "getScreenShare", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": false }],
+    "windows": [{ "title": "getScreenShare", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": false, "visible": false, "backgroundColor": "#12201d" }],
     "security": { "capabilities": [{ "identifier": "main-window", "windows": ["main"], "permissions": ["core:default", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-dragging"] }, { "identifier": "linux-webrtc", "windows": ["main"], "platforms": ["linux"], "permissions": ["webrtc:default"] }], "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:;" }
   },
   "bundle": {

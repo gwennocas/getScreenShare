@@ -21,7 +21,9 @@ const { autoUpdater } = require('electron-updater');
 // no transceiver, antes da negociação, em renderer/js/encoder.js.
 require('./video-runtime').configureVideoRuntime(app);
 
-const BG = '#141218';
+// Cores da janela até a página informar as do estilo escolhido.
+const BG = '#12201d';
+const BAR = '#172925';
 const isWayland = process.platform === 'linux'
   && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 let win;
@@ -142,12 +144,13 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     title: 'getScreenShare',
+    show: false,
     backgroundColor: BG,
     icon: path.join(__dirname, 'build', 'icon.png'),
     // Barra de título própria; os botões de minimizar/fechar do Windows ficam por cima.
     ...(process.platform === 'win32' ? {
       titleBarStyle: 'hidden',
-      titleBarOverlay: { color: BG, symbolColor: '#e6e0e9', height: 40 },
+      titleBarOverlay: { color: BAR, symbolColor: '#eef3ea', height: 39 },
     } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -157,6 +160,7 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  win.once('ready-to-show', () => win.show());
   trayLifecycle.attachWindow(win);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
@@ -357,6 +361,12 @@ function startLinuxMonitorAudio() {
     });
   });
 }
+
+ipcMain.handle('paint-window', (_event, { background, bar, text }) => {
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(background);
+  if (process.platform === 'win32') win.setTitleBarOverlay({ color: bar, symbolColor: text });
+});
 
 ipcMain.handle('list-sources', async () => {
   if (isWayland) return [];

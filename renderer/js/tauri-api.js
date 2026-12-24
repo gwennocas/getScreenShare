@@ -21,6 +21,11 @@ if (!window.api && window.__TAURI__) {
   document.getElementById('btn-window-close').addEventListener('click', () => {
     void currentWindow.close();
   });
+  // O menu do navegador tem "Recarregar", que derrubaria a sala. Nos campos de
+  // texto ele fica, por causa de copiar e colar.
+  document.addEventListener('contextmenu', (event) => {
+    if (!event.target.closest?.('input, #chat-messages')) event.preventDefault();
+  });
   const maximizeButton = document.getElementById('btn-window-maximize');
   const syncMaximizeButton = async () => {
     const maximized = await currentWindow.isMaximized();
@@ -33,6 +38,7 @@ if (!window.api && window.__TAURI__) {
   void currentWindow.onResized(() => { void syncMaximizeButton(); });
 
   window.api = {
+    paintWindow: (style) => invoke('paint_window', { style }),
     copyRoomName: (roomName) => navigator.clipboard.writeText(roomName),
     listSources: () => invoke('list_sources'),
     selectSource: (sourceId) => invoke('select_source', { sourceId }),

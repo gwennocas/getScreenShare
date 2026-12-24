@@ -1,6 +1,7 @@
 //! Diferenças entre as áreas de trabalho: bandeja e código de acesso.
 
 use ashpd::zbus;
+use gtk::prelude::CssProviderExt;
 use std::{
     fs, io,
     io::Write,
@@ -42,6 +43,47 @@ pub fn tray_visible() -> bool {
     .ok()
     .flatten()
     .unwrap_or(false)
+}
+
+/// Listas de opções, menus de contexto e dicas são janelas do GTK e não enxergam
+/// o CSS da página. Roda na thread principal.
+pub fn style_menus(style: &crate::WindowStyle) {
+    thread_local! {
+        static MENUS: gtk::CssProvider = {
+            let provider = gtk::CssProvider::new();
+            if let Some(screen) = gtk::gdk::Screen::default() {
+                gtk::StyleContext::add_provider_for_screen(
+                    &screen,
+                    &provider,
+                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                );
+            }
+            provider
+        };
+    }
+    let rgb = |color: &tauri::window::Color| format!("rgb({},{},{})", color.0, color.1, color.2);
+    let (surface, raised, line) = (rgb(&style.surface), rgb(&style.raised), rgb(&style.line));
+    let (text, accent, on_accent) = (rgb(&style.text), rgb(&style.accent), rgb(&style.on_accent));
+    let css = format!(
+        "treeview.view, menu, .menu, tooltip.background {{
+            background-color: {surface}; background-image: none; color: {text};
+            -GtkTreeView-vertical-separator: 10;
+        }}
+        scrolledwindow.frame, menu, .menu, tooltip.background {{
+            border: 1px solid {line}; border-radius: 0;
+        }}
+        menu menuitem, tooltip label {{ color: {text}; }}
+        menu menuitem:disabled {{ color: alpha({text}, .5); }}
+        menu menuitem:hover {{ background-color: {raised}; }}
+        treeview.view:hover, treeview.view:selected {{
+            background-color: {accent}; color: {on_accent};
+        }}"
+    );
+    MENUS.with(|provider| {
+        if let Err(error) = provider.load_from_data(css.as_bytes()) {
+            eprintln!("Não foi possível colorir os menus: {error}");
+        }
+    });
 }
 
 const ACCESS_CODE: &str = "codigo-de-acesso";

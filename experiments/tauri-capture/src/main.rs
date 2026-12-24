@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{window::Color, AppHandle, Emitter, Manager, State};
 
 mod instance;
 #[cfg(windows)]
@@ -67,6 +67,21 @@ struct Source {
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 static EXITING: AtomicBool = AtomicBool::new(false);
+static REVEALED: AtomicBool = AtomicBool::new(false);
+
+/// Cores do estilo escolhido, para o que é desenhado fora da página.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct WindowStyle {
+    background: Color,
+    surface: Color,
+    raised: Color,
+    line: Color,
+    text: Color,
+    accent: Color,
+    on_accent: Color,
+}
 
 struct UpdateState {
     available: Option<updater::Available>,
@@ -166,6 +181,12 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        // Se a página não chegar a pintar a janela, ela aparece assim mesmo.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        reveal(&handle);
+    });
     if cfg!(windows) && !cfg!(debug_assertions) {
         let handle = app.handle().clone();
         tauri::async_runtime::spawn(async move {
@@ -226,6 +247,24 @@ fn show_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+/// Mostra a janela na abertura. Depois disso, quem decide é a bandeja.
+fn reveal(app: &AppHandle) {
+    if !REVEALED.swap(true, Ordering::AcqRel) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+        }
+    }
+}
+
+#[tauri::command]
+fn paint_window(window: tauri::WebviewWindow, style: WindowStyle) -> Result<(), String> {
+    let painted = window.set_background_color(Some(style.background));
+    #[cfg(target_os = "linux")]
+    let _ = window.run_on_main_thread(move || linux::desktop::style_menus(&style));
+    reveal(window.app_handle());
+    painted.map_err(|error| error.to_string())
 }
 
 fn server_base(raw: &str) -> Result<String, String> {
@@ -466,7 +505,10 @@ async fn start_screen_audio(app: AppHandle) -> Result<bool, String> {
     #[cfg(not(windows))]
     {
         let _ = app;
-        Err("O compartilhamento de áudio do computador não está disponível nesta plataforma.".into())
+        Err(
+            "O compartilhamento de áudio do computador não está disponível nesta plataforma."
+                .into(),
+        )
     }
 }
 
@@ -687,6 +729,7 @@ fn main() {
         .manage(std::sync::Mutex::new(UpdateState::default()))
         .setup(setup_tray)
         .invoke_handler(tauri::generate_handler![
+            paint_window,
             get_token,
             check_server,
             load_legacy_settings,
