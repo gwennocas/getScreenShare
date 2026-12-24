@@ -31,6 +31,7 @@ Baixe a versão desejada em [Releases](https://github.com/gwennocas/getScreenSha
 - **Windows x64:** execute `getScreenShare-Tauri-Setup-vVERSÃO.exe`.
 - **Linux x64:** baixe `getScreenShare-vVERSÃO-linux-x86_64.AppImage`, permita a execução nas propriedades do arquivo e abra-o. Pelo terminal, use `chmod +x getScreenShare-*.AppImage` e execute o arquivo baixado. Algumas distribuições precisam do pacote de compatibilidade do FUSE 2 para abrir AppImages.
 - **Linux x64, cliente experimental:** baixe `getScreenShare-vVERSÃO-linux-amd64-experimental.deb` e instale com `sudo apt install ./ARQUIVO.deb`. Ele é feito para Ubuntu 24.04 ou mais novo e para derivadas. Em outras distribuições, [compile o cliente](experiments/tauri-capture/README.md#linux).
+- **Nix e NixOS, cliente experimental:** na pasta do repositório, rode `nix run .`. Veja o que o sistema precisa ter [nas instruções para Nix](experiments/tauri-capture/README.md#nix-e-nixos).
 
 Na primeira execução, configure a URL do servidor de tokens e o código de acesso em **Configurações → Geral → Conexão**.
 
@@ -173,4 +174,5 @@ Se aparecer "processador", teste desligar o simulcast nas configurações e comp
 - `test/`: testes do renderer e da lógica de captura
 - `.github/workflows/release.yml`: builds Tauri para Windows e Linux, e Electron para Linux
 - `server/`: servidor de tokens
+- `flake.nix` e `nix/`: cliente Linux nativo para Nix
 - `build/`: ícone do app

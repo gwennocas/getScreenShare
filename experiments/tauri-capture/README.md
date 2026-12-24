@@ -26,13 +26,13 @@ Instale Node.js, Rust estável e o Tauri CLI (`cargo install tauri-cli --version
 Dependências para compilar no Ubuntu 24.04, no Debian 13 e em derivados:
 
 ```bash
-sudo apt install build-essential clang libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+sudo apt install build-essential clang libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
 ```
 
 No Arch e derivados:
 
 ```bash
-sudo pacman -S --needed base-devel clang webkit2gtk-4.1 libayatana-appindicator librsvg pipewire gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugin-pipewire gst-plugin-va
+sudo pacman -S --needed base-devel clang webkit2gtk-4.1 libayatana-appindicator librsvg pipewire gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav gst-plugin-pipewire gst-plugin-va
 ```
 
 No Ubuntu e derivados, `npm run tauri:linux:build` gera o `.deb`. Nas outras, gere só o executável, que fica em `experiments/tauri-capture/target/release/getscreenshare-tauri`:
@@ -40,6 +40,37 @@ No Ubuntu e derivados, `npm run tauri:linux:build` gera o `.deb`. Nas outras, ge
 ```bash
 cd experiments/tauri-capture && cargo tauri build --no-bundle
 ```
+
+### Nix e NixOS
+
+O `flake.nix` na raiz do repositório compila o cliente com todas as dependências, inclusive os plugins do GStreamer. Na pasta do repositório:
+
+```bash
+nix run .
+```
+
+Para desenvolver, `nix develop` abre um terminal com Rust, Node.js e o Tauri CLI; de lá, `npm ci` e `npm run tauri:linux:dev` funcionam como nas outras distribuições. Se os flakes não estiverem ligados, acrescente `--extra-experimental-features "nix-command flakes"` ao comando.
+
+O sistema precisa de PipeWire, de um portal com captura de tela e dos drivers gráficos. Sem os drivers, a janela abre vazia:
+
+```nix
+{
+  services.pipewire = {
+    enable = true;
+    alsa.enable = true;
+    pulse.enable = true;
+  };
+  hardware.graphics.enable = true;
+  # GNOME, KDE Plasma e programs.hyprland já configuram o portal deles.
+  xdg.portal.enable = true;
+
+  # Só para usar este computador como servidor: o firewall do NixOS vem ligado.
+  networking.firewall.allowedTCPPorts = [ 8787 ];
+  networking.firewall.allowedUDPPorts = [ 7882 ];
+}
+```
+
+Com Nix em outra distribuição, os drivers da placa de vídeo do sistema não são encontrados sem uma ferramenta como o [nixGL](https://github.com/nix-community/nixGL).
 
 É preciso ter um backend do portal que ofereça captura de tela (veja [Compartilhamento no Wayland](../../README.md#compartilhamento-no-wayland)). Para ver o que a captura e os encoders estão fazendo, abra o app pelo terminal com `GETSCREENSHARE_DEBUG=1`.
 
