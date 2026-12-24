@@ -86,23 +86,26 @@ pub fn style_menus(style: &crate::WindowStyle) {
     });
 }
 
-const ACCESS_CODE: &str = "codigo-de-acesso";
+pub const ACCESS_CODE: &str = "codigo-de-acesso";
+/// O código que este computador exige quando é ele o servidor.
+pub const LOCAL_CODE: &str = "codigo-do-servidor-local";
 
 /// No Windows o sistema cifra o código. No Linux não há um cofre presente em
 /// toda instalação, então ele fica em um arquivo que só o dono consegue ler.
-pub fn load_access_code(directory: &Path) -> Option<String> {
-    fs::read_to_string(directory.join(ACCESS_CODE)).ok()
+pub fn load_secret(directory: &Path, name: &str) -> Option<String> {
+    fs::read_to_string(directory.join(name)).ok()
 }
 
-pub fn save_access_code(directory: &Path, code: &str) -> io::Result<()> {
-    let target = directory.join(ACCESS_CODE);
+/// Vazio apaga.
+pub fn save_secret(directory: &Path, name: &str, code: &str) -> io::Result<()> {
+    let target = directory.join(name);
     if code.is_empty() {
         return match fs::remove_file(target) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         };
     }
-    if load_access_code(directory).as_deref() == Some(code) {
+    if load_secret(directory, name).as_deref() == Some(code) {
         return Ok(());
     }
     fs::DirBuilder::new()
@@ -110,7 +113,7 @@ pub fn save_access_code(directory: &Path, code: &str) -> io::Result<()> {
         .mode(0o700)
         .create(directory)?;
     // Escreve ao lado e troca: uma queda no meio não deixa meio código.
-    let draft = directory.join(format!(".{ACCESS_CODE}.novo"));
+    let draft = directory.join(format!(".{name}.novo"));
     let _ = fs::remove_file(&draft);
     let written = fs::OpenOptions::new()
         .write(true)
@@ -134,17 +137,20 @@ mod tests {
     fn codigo_de_acesso_so_para_o_dono() {
         let directory =
             std::env::temp_dir().join(format!("getscreenshare-teste-{}", std::process::id()));
-        assert_eq!(load_access_code(&directory), None);
-        save_access_code(&directory, "").unwrap();
-        save_access_code(&directory, "segredo ç").unwrap();
-        save_access_code(&directory, "outro").unwrap();
-        assert_eq!(load_access_code(&directory).as_deref(), Some("outro"));
+        assert_eq!(load_secret(&directory, ACCESS_CODE), None);
+        save_secret(&directory, ACCESS_CODE, "").unwrap();
+        save_secret(&directory, ACCESS_CODE, "segredo ç").unwrap();
+        save_secret(&directory, ACCESS_CODE, "outro").unwrap();
+        assert_eq!(
+            load_secret(&directory, ACCESS_CODE).as_deref(),
+            Some("outro")
+        );
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&directory.join(ACCESS_CODE)), 0o600);
         assert_eq!(mode(&directory), 0o700);
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-        save_access_code(&directory, "").unwrap();
-        assert_eq!(load_access_code(&directory), None);
+        save_secret(&directory, ACCESS_CODE, "").unwrap();
+        assert_eq!(load_secret(&directory, ACCESS_CODE), None);
         fs::remove_dir(&directory).unwrap();
     }
 }

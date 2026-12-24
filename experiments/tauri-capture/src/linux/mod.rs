@@ -6,8 +6,10 @@ mod camera;
 mod capture;
 pub mod desktop;
 mod encoder;
+mod livekit;
 mod pacing;
 mod portal;
+pub mod server;
 
 use audio::SystemAudio;
 use camera::Camera;

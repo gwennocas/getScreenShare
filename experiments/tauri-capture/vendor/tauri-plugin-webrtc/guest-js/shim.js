@@ -1239,6 +1239,7 @@
       this.signalingState = s;
       this.dispatchEvent(new Event('signalingstatechange'));
       if (s === 'stable') { this._negotiationNeeded = false; this._updateNegotiationNeeded(); }
+      if (s === 'stable') this._releaseStableWaiters();
     }
 
     // ---- negotiation-needed (W3C "check if negotiation is needed") ----
@@ -1402,11 +1403,27 @@
 
     createOffer(options) {
       if (typeof options === 'function') return Promise.reject(new TypeError('legacy callback API is not supported'));
-      return this._enqueue(async () => {
+      const create = async () => {
         const id = await this._id;
         if (options && options.iceRestart) await invoke('pc_restart_ice', { id });
         return new RTCSessionDescription(await invoke('pc_create_offer', { id }));
-      });
+      };
+      if (this.signalingState !== 'stable') return this._enqueue(create);
+      // Asked for while stable, but queued behind a setLocalDescription(offer): the
+      // engine would hand that same offer back, and it is spent once answered. Wait
+      // for the answer, then build the offer the caller expects.
+      const attempt = () => this._enqueue(async () => (this.signalingState === 'have-local-offer' ? null : create()))
+        .then((offer) => offer || this._untilStable().then(attempt));
+      return attempt();
+    }
+    _untilStable() {
+      if (this._closed || this.signalingState === 'stable') return Promise.resolve();
+      return new Promise((resolve) => { (this._stableWaiters ||= []).push(resolve); });
+    }
+    _releaseStableWaiters() {
+      const waiters = this._stableWaiters || [];
+      this._stableWaiters = null;
+      for (const resolve of waiters) resolve();
     }
     createAnswer(options) {
       if (typeof options === 'function') return Promise.reject(new TypeError('legacy callback API is not supported'));
@@ -1668,6 +1685,7 @@
         t.receiver._pipe.stop();
       }
       this._id.then((id) => invoke('pc_close', { id })).catch(() => {});
+      this._releaseStableWaiters();
     }
 
     static generateCertificate() {

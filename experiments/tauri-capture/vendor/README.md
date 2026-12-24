@@ -19,6 +19,9 @@ As dependências do `qrtc` que vivem no repositório original (`str0m`, `dimpl` 
   direto ao motor. A página fica só com uma faixa que representa a fonte.
 - `guest-js/shim.js`: faixas nativas, prévia opcional, áudio recebido em estéreo
   e estatísticas da fonte nativa; a saída de som descansa quando não há conexão.
+  `createOffer` pedido enquanto outra oferta entra em vigor espera a resposta
+  dela; antes recebia de volta a oferta já usada, e a transmissão não voltava
+  depois de o servidor cair.
 
 **`qrtc`**
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:;" />
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:;" />
   <title>getScreenShare</title>
   <script src="js/theme.js"></script>
   <link rel="stylesheet" href="style.css" />
@@ -269,8 +269,30 @@
     <div id="settings-pane-general" class="settings-body" role="tabpanel" aria-labelledby="settings-tab-general">
       <section>
         <h3>Conexão</h3>
-        <p class="hint">Informe o servidor de tokens e o código de acesso fornecidos por quem hospeda a sala. Você também pode usar seu próprio servidor.</p>
+        <div id="st-local-option" hidden>
+          <label class="check">
+            <input type="checkbox" id="st-local" />
+            <span>Usar este computador como servidor (experimental)</span>
+          </label>
+          <p class="hint">A sala roda aqui, sem nada publicado na internet. Quem estiver na mesma rede, ou em uma VPN como a Tailscale, entra pelo convite.</p>
+        </div>
+        <div id="st-local-panel" hidden>
+          <p id="st-local-status" class="hint" role="status"></p>
+          <div id="st-local-ready" hidden>
+            <label class="field">
+              <span>Rede do convite</span>
+              <select id="st-local-network"></select>
+            </label>
+            <label class="field">
+              <span>Código de acesso</span>
+              <input id="st-local-code" type="text" readonly />
+            </label>
+            <button id="st-local-copy" class="btn primary small" type="button">Copiar convite</button>
+            <p class="hint">Este computador envia o vídeo para cada pessoa que assiste. Se o convite não abrir, libere as portas <span id="st-local-port">8787</span> (TCP) e 7882 (UDP) no firewall.</p>
+          </div>
+        </div>
         <div id="st-server-fields">
+          <p class="hint">Cole o convite que você recebeu ou preencha os dados do servidor de tokens. Você também pode usar seu próprio servidor.</p>
           <label class="field">
             <span>Endereço do servidor</span>
             <input id="st-server-url" type="url" placeholder="https://tokens.seudominio.com" spellcheck="false" />
@@ -360,6 +382,7 @@
   <script src="js/encoder.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/stats.js"></script>
+  <script src="js/local-server.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

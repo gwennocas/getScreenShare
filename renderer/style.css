@@ -504,7 +504,7 @@ dialog::backdrop { background: var(--backdrop); }
 .settings-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 500; }
 .settings-body { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; }
 .settings-body section { display: flex; flex-direction: column; gap: 12px; padding-top: 18px; }
-#st-server-fields { display: flex; flex-direction: column; gap: 14px; }
+#st-server-fields, #st-local-panel, #st-local-ready { display: flex; flex-direction: column; gap: 14px; }
 
 .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; }
 .theme-card { display: grid; gap: 1px; cursor: pointer; }

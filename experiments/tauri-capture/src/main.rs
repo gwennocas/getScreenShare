@@ -402,12 +402,9 @@ fn load_legacy_settings(app: AppHandle) -> Result<Option<serde_json::Value>, Str
     {
         // Aqui as demais preferências ficam na própria página.
         #[cfg(target_os = "linux")]
-        if let Some(code) = app
-            .path()
-            .app_config_dir()
-            .ok()
-            .and_then(|directory| linux::desktop::load_access_code(&directory))
-        {
+        if let Some(code) = app.path().app_config_dir().ok().and_then(|directory| {
+            linux::desktop::load_secret(&directory, linux::desktop::ACCESS_CODE)
+        }) {
             return Ok(Some(serde_json::json!({ "accessCode": code })));
         }
         let _ = app;
@@ -439,8 +436,12 @@ fn save_native_settings(app: AppHandle, settings: ClientSettings) -> Result<bool
     #[cfg(target_os = "linux")]
     {
         let directory = app.path().app_config_dir().map_err(|e| e.to_string())?;
-        linux::desktop::save_access_code(&directory, &settings.access_code)
-            .map_err(|error| format!("Não foi possível guardar o código de acesso. {error}"))?;
+        linux::desktop::save_secret(
+            &directory,
+            linux::desktop::ACCESS_CODE,
+            &settings.access_code,
+        )
+        .map_err(|error| format!("Não foi possível guardar o código de acesso. {error}"))?;
         Ok(true)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -705,6 +706,7 @@ fn main() {
     let builder = builder
         .plugin(tauri_plugin_webrtc::init())
         .manage(linux::Media::default())
+        .manage(linux::server::LocalServer::default())
         .on_page_load(|webview, payload| {
             // Uma página recarregada perde as faixas; a captura não pode ficar.
             if payload.event() == tauri::webview::PageLoadEvent::Started {
@@ -737,6 +739,10 @@ fn main() {
             linux::native_audio_start,
             #[cfg(target_os = "linux")]
             linux::native_source_stop,
+            #[cfg(target_os = "linux")]
+            linux::server::local_server_start,
+            #[cfg(target_os = "linux")]
+            linux::server::local_server_stop,
             get_app_info,
             get_gpu_status,
             open_gpu_diagnostics,

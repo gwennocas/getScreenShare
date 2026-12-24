@@ -100,6 +100,11 @@
       throw toError(error);
     }
   };
+  window.api.localServer = {
+    start: () => invoke('local_server_start'),
+    stop: () => invoke('local_server_stop'),
+    onProgress: (callback) => listen('local-server-progress', ({ payload }) => callback(payload)),
+  };
   // A prévia decodifica o mesmo vídeo que vai para a sala, só enquanto aparece.
   window.api.setPreview = (track, enabled) => track?.__tauriNative?.setPreview?.(enabled);
 })();

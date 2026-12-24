@@ -18,14 +18,23 @@ tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+base64 = "0.22"
 ashpd = { version = "0.14.3", default-features = false, features = ["tokio", "screencast"] }
 futures-util = { version = "0.3", default-features = false }
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 gstreamer-video = "0.25"
 gtk = "0.18"
+hmac = "0.12"
+httparse = "1"
+if-addrs = "0.13"
 pipewire = "0.10.1"
+rand = "0.9"
+tokio = { version = "1", features = ["io-util", "net", "rt"] }
 tauri-plugin-webrtc = { path = "vendor/tauri-plugin-webrtc", default-features = false, features = ["turn-tls-ring"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tokio = { version = "1", features = ["macros"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"

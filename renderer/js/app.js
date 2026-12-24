@@ -42,6 +42,7 @@ const els = {
   settingsClose: $('settings-close'), settingsDone:$('settings-done'),
 };
 
+let localServer = null; // veja local-server.js
 let room = null;
 let leaving = false;
 let focusedId = null;
@@ -200,15 +201,13 @@ async function joinRoom(event) {
     return;
   }
 
-  const s = getSettings();
   els.join.disabled = true;
   els.join.textContent = 'Conectando';
 
   try {
     const identity = `${name.replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 24) || 'user'}-${Math.random().toString(36).slice(2, 7)}`;
     const { token, url } = await window.api.getToken({
-      serverUrl: s.serverUrl,
-      accessCode: s.accessCode,
+      ...await localServer.address(),
       room: roomName,
       identity,
       name,
@@ -220,7 +219,9 @@ async function joinRoom(event) {
     });
     installH264ProfilePreference(r, getSettings);
     bindRoomEvents(r);
-    await r.connect(url, token);
+    // Sem TLS o servidor está na rede local ou na VPN: dispensa perguntar o
+    // próprio endereço a um serviço de fora.
+    await r.connect(url, token, url.startsWith('ws:') ? { rtcConfig: { iceServers: [] } } : {});
     try { await r.startAudio(); } catch (_) { /* sem problema */ }
 
     room = r;
@@ -300,6 +301,9 @@ function bindRoomEvents(r) {
     .on(RoomEvent.TrackUnpublished, renderPeople)
     .on(RoomEvent.LocalTrackPublished, renderPeople)
     .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      // Ao refazer a conexão, o LiveKit retira tudo e publica de novo: não é o
+      // fim. O que não voltar é encerrado em Reconnected.
+      if (r.state === 'reconnecting') return;
       if (pub.source === Track.Source.ScreenShare) onShareEnded();
       if (pub.source === Track.Source.Camera) onCameraEnded();
       renderPeople();
@@ -313,6 +317,12 @@ function bindRoomEvents(r) {
       if (reconnectToast) reconnectToast.dismiss();
       toast('Reconectado', { kind: 'ok' });
       setConnQuality('unknown');
+      const published = (track, source) => r.localParticipant.getTrackPublication(source)?.track === track;
+      if (localShareTrack && !published(localShareTrack, Track.Source.ScreenShare)) onShareEnded();
+      if (localCameraTrack && !published(localCameraTrack, Track.Source.Camera)) onCameraEnded();
+      // A câmera pode ter sido reaberta no caminho.
+      if (localCameraTrack) watchCamera(localCameraTrack);
+      renderPeople();
     })
     .on(RoomEvent.Disconnected, () => {
       if (reconnectToast) reconnectToast.dismiss();
@@ -776,14 +786,9 @@ async function startCamera() {
       return;
     }
     localCameraTrack = pub.track;
-    pub.track.mediaStreamTrack.addEventListener('ended', ({ reason }) => {
-      if (localCameraTrack !== pub.track) return;
-      if (reason) toast(reason, { kind: 'warn' });
-      void stopCamera();
-    }, { once: true });
     saveSettings({ cameraDeviceId: deviceId });
     addTile(activeRoom.localParticipant, pub.track, Track.Source.Camera);
-    previewCamera();
+    watchCamera(pub.track);
     els.cameraPicker.close();
     els.camera.hidden = true;
     els.cameraStop.hidden = false;
@@ -797,6 +802,16 @@ async function startCamera() {
     cameraBusy = false;
     els.camera.disabled = false;
   }
+}
+
+function watchCamera(track) {
+  const capture = track.mediaStreamTrack;
+  capture.addEventListener('ended', ({ reason }) => {
+    if (localCameraTrack !== track || track.mediaStreamTrack !== capture) return;
+    if (reason) toast(reason, { kind: 'warn' });
+    void stopCamera();
+  }, { once: true });
+  previewCamera();
 }
 
 // A própria câmera, só enquanto a janela aparece.
@@ -1337,6 +1352,8 @@ function fillSettings() {
   els.stStats.checked = s.showStats;
   els.stLowLatency.checked = s.lowLatency;
   els.stCheckResult.textContent = '';
+  $('st-local').disabled = !!room;
+  localServer.refresh();
 }
 
 function openSettings() {
@@ -1411,6 +1428,27 @@ async function checkServer() {
   }
 }
 
+function acceptInvite({ serverUrl, accessCode, room: roomName }) {
+  void localServer.turnOff();
+  saveSettings({ serverUrl, accessCode });
+  els.stServerUrl.value = serverUrl;
+  els.stAccessCode.value = accessCode;
+  if (cleanRoom(roomName)) {
+    els.room.value = roomName;
+    els.room.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  toast('Convite aceito. É só entrar na sala.', { kind: 'ok' });
+}
+
+async function copyInvite(link) {
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Convite copiado', { kind: 'ok' });
+  } catch (_) {
+    toast('Não foi possível copiar o convite', { kind: 'error' });
+  }
+}
+
 function bindSettings() {
   hideUnusedSettings();
   els.settingsTabGeneral.addEventListener('click', () => setSettingsTab('general'));
@@ -1420,6 +1458,12 @@ function bindSettings() {
     saveSettings({ theme });
     applyTheme(theme);
   });
+  [els.stServerUrl, els.room].forEach((field) => field.addEventListener('paste', (event) => {
+    const invite = readInvite(event.clipboardData.getData('text'));
+    if (!invite) return;
+    event.preventDefault();
+    acceptInvite(invite);
+  }));
   els.stServerUrl.addEventListener('input', () => saveSettings({ serverUrl: els.stServerUrl.value.trim() }));
   els.stAccessCode.addEventListener('input', () => saveSettings({ accessCode: els.stAccessCode.value }));
   els.stCodec.addEventListener('change', () => saveSettings({ codec: els.stCodec.value }));
@@ -1513,6 +1557,8 @@ function init(importedSettings) {
   els.cameraPickerClose.addEventListener('click', () => els.cameraPicker.close());
 
   els.copyRoom.addEventListener('click', async () => {
+    const invite = localServer.invite();
+    if (invite) return void await copyInvite(invite);
     try {
       await window.api.copyRoomName(els.roomName.textContent);
       toast('Nome da sala copiado', { kind: 'ok' });
@@ -1533,6 +1579,19 @@ function init(importedSettings) {
   closeOnBackdrop(els.cameraPicker);
   closeOnBackdrop(els.settings);
 
+  localServer = createLocalServer({
+    api: window.api.localServer,
+    els: {
+      option: $('st-local-option'), toggle: $('st-local'), panel: $('st-local-panel'), status: $('st-local-status'),
+      ready: $('st-local-ready'), network: $('st-local-network'), code: $('st-local-code'), copy: $('st-local-copy'),
+      port: $('st-local-port'), hosted: $('st-server-fields'),
+    },
+    getSettings,
+    saveSettings,
+    getRoom: () => (room ? els.roomName.textContent : cleanRoom(els.room.value)),
+    copy: copyInvite,
+  });
+  localServer.refresh();
   bindSettings();
   setView('lobby');
   updateGrid();
