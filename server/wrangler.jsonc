@@ -1,0 +1,12 @@
+{
+  // Servidor de tokens no Cloudflare Workers. Os passos estão no README, em
+  // "Usar com amigos".
+  "name": "getscreenshare-tokens",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "mobile" },
+  "secrets": { "required": ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "ACCESS_CODE"] },
+  // Reforço ao limite que o próprio servidor já faz. Se a sua conta não aceitar
+  // este bloco, pode apagá-lo.
+  "ratelimits": [{ "name": "LIMITE", "namespace_id": "8787", "simple": { "limit": 30, "period": 60 } }]
+}

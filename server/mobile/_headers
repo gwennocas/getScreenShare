@@ -1,0 +1,4 @@
+/*
+  content-security-policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  referrer-policy: strict-origin-when-cross-origin
+  x-content-type-options: nosniff

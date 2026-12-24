@@ -47,25 +47,37 @@ Para testar a transmissão, abra o app em dois computadores, entre na mesma sala
 
 ## Usar com amigos: servidor de tokens
 
-O aplicativo usa exclusivamente um servidor de tokens. As credenciais do LiveKit ficam no servidor; o app não lê arquivos `.env` nem gera tokens localmente.
+O vídeo passa pelo [LiveKit](https://livekit.io), e um servidor pequeno, na pasta `server/`, guarda a chave dele e entrega a cada pessoa um token para entrar na sala. A chave nunca fica no app: quem usa só precisa do endereço do servidor e de um código de acesso.
 
-A pasta `server/` tem um servidor pequeno que guarda a chave e entrega os tokens. Quem usa o app só precisa do endereço do servidor e de um código de acesso. Para hospedar outra instância no Render, clone ou faça um fork deste repositório, publique com suas próprias credenciais e configure a nova URL no app. Todos que usam essa instância compartilham o mesmo endereço de servidor.
+Basta uma pessoa do grupo hospedar. O mesmo código roda no Cloudflare Workers ou no Node; escolha um dos dois. Antes, crie um projeto no [LiveKit Cloud](https://cloud.livekit.io) e copie `server/.env.example` para `server/.env`, com as chaves do projeto (**Settings → Keys**) e um código de acesso longo.
 
-1. Entre em `server/`, copie `.env.example` para `.env` e preencha os dados do LiveKit e o `ACCESS_CODE`.
-2. Rode `npm install` e `npm start` (porta 8787 por padrão). Teste abrindo `http://localhost:8787/health`.
-3. Para publicar no Render, este projeto inclui `render.yaml`. Envie o conteúdo desta pasta para um repositório GitHub; no Render, escolha **New + → Blueprint**, conecte o repositório e informe as variáveis secretas solicitadas. A configuração aponta para `server/`, usa `npm ci` e `npm start`, configura `/health` como health check e ativa `TRUST_PROXY=1`. Alternativamente, crie um Web Service manualmente com Root Directory `server`, Build Command `npm ci`, Start Command `npm start` e Health Check Path `/health`.
-4. Depois do deploy, teste `https://SEU-SERVICO.onrender.com/health`. A resposta deve ser `{"ok":true}`.
-5. No app, abra **Configurações → Geral → Conexão**, cole somente a URL base do serviço (por exemplo, `https://SEU-SERVICO.onrender.com`, sem `/token`) e o mesmo código definido em `ACCESS_CODE`, e clique em "Testar servidor".
+### No Cloudflare Workers
 
-Defina `LIVEKIT_URL`, `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` com as credenciais do seu projeto no LiveKit Cloud, além de um `ACCESS_CODE` longo e difícil de adivinhar. O servidor se recusa a iniciar se `ACCESS_CODE` estiver ausente. Nunca coloque o API Secret no repositório GitHub nem no app dos seus amigos. O servidor limita 30 pedidos por minuto por endereço e só aceita nomes de sala simples.
+É o caminho recomendado: funciona no plano grátis e responde na hora, porque não suspende o serviço quando ninguém está usando. Você precisa de uma conta na Cloudflare e do Node.js.
+
+```bash
+cd server
+npx wrangler login
+npx wrangler deploy --secrets-file .env
+```
+
+No fim, o terminal mostra o endereço, parecido com `https://getscreenshare-tokens.SEU-NOME.workers.dev`. Para publicar uma versão nova depois, rode só `npx wrangler deploy`; para trocar o código de acesso, `npx wrangler secret put ACCESS_CODE`.
+
+### No Render ou em outro computador com Node
+
+Com o Node.js 20.12 ou mais novo, rode `npm start` dentro de `server/` (porta 8787 por padrão).
+
+Para o Render, este projeto inclui o `render.yaml`: envie o repositório para o GitHub, escolha **New + → Blueprint** no Render e informe as variáveis pedidas. O plano grátis suspende o serviço depois de 15 minutos sem uso, e a primeira conexão seguinte pode levar cerca de um minuto.
+
+### Conectar o app
+
+Abra **Configurações → Geral → Conexão**, cole o endereço do servidor (sem `/token`) e o código de acesso e clique em **Testar servidor**. Se preferir conferir pelo navegador, o endereço com `/health` no fim deve responder `{"ok":true}`.
+
+O servidor recusa nomes de sala fora do padrão e limita cada endereço a 30 pedidos por minuto. Nunca publique o `.env` nem envie o API Secret aos seus amigos.
 
 ### Assistir pelo celular
 
-O servidor também entrega um visualizador para celular em `/` (ou `/mobile`). Abra o endereço público do servidor de tokens no navegador do telefone, informe o mesmo nome de sala e código de acesso usados no app desktop e entre. O visualizador pode receber tela e áudio e participar do chat; o token dele não permite publicar vídeo ou áudio. Ele não transmite a tela do telefone.
-
-O Blueprint do Render já inclui a pasta `server/mobile/`; depois de publicar uma nova versão do repositório no serviço, o endereço existente do servidor passa a abrir o visualizador. A primeira carga busca o cliente LiveKit 2.23.0 pelo jsDelivr, então o telefone precisa de internet.
-
-**Nota do plano gratuito:** o Render suspende serviços web gratuitos após 15 minutos sem tráfego e pode levar cerca de um minuto para acordar no próximo pedido. A primeira tentativa de conectar ao app depois desse período pode demorar.
+Abra o endereço do servidor no navegador do telefone e entre com o nome da sala e o código de acesso. Dá para assistir, ouvir e usar o chat; o token do celular não permite transmitir. A página busca o cliente do LiveKit no jsDelivr, então o telefone precisa de internet.
 
 ## Gerar o instalador
 
