@@ -5,7 +5,14 @@ Cada pessoa entra numa sala pelo nome, escolhe uma tela ou janela e os participa
 
 ## Cliente desktop
 
-O cliente Windows usa Tauri. O Linux mantém Electron/Chromium como versão estável. Há um caminho experimental de Tauri para Linux: ele usa `tauri-plugin-webrtc`, que fornece uma implementação WebRTC em Rust quando o WebKitGTK não oferece `RTCPeerConnection`, e o seletor de tela usa o portal PipeWire no Wayland. Esse caminho ainda precisa de validação com LiveKit, câmera, captura e distribuição antes de substituir o Electron. A shell Tauri fica em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
+O cliente Windows usa Tauri. No Linux há dois:
+
+- **Electron (estável):** o AppImage, com Chromium dentro.
+- **Tauri (experimental):** sem Chromium. A tela, a câmera e o som vêm direto do PipeWire, o vídeo é codificado pelo GStreamer (na placa de vídeo quando há VA-API ou NVENC) e o WebRTC roda em Rust. O WebKitGTK do sistema desenha só a interface. Ele substitui o Electron depois de validado em computadores reais.
+
+A shell Tauri fica em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
+
+O estilo do app muda em **Configurações → Aparência**. O Gruber Darker usa as cores do [gruber-darker-theme](https://github.com/rexim/gruber-darker-theme), de rexim (licença MIT).
 
 Durante o compartilhamento, use **Trocar tela** para escolher outra tela ou janela sem parar a transmissão. Confirme a nova fonte no seletor; o áudio, a câmera e a qualidade atual são mantidos. No Wayland, a escolha acontece no portal do sistema. Se cancelar a escolha ou a nova captura falhar, a fonte atual continua sendo transmitida.
 
@@ -23,16 +30,18 @@ Baixe a versão desejada em [Releases](https://github.com/gwennocas/getScreenSha
 
 - **Windows x64:** execute `getScreenShare-Tauri-Setup-vVERSÃO.exe`.
 - **Linux x64:** baixe `getScreenShare-vVERSÃO-linux-x86_64.AppImage`, permita a execução nas propriedades do arquivo e abra-o. Pelo terminal, use `chmod +x getScreenShare-*.AppImage` e execute o arquivo baixado. Algumas distribuições precisam do pacote de compatibilidade do FUSE 2 para abrir AppImages.
+- **Linux x64, cliente experimental:** baixe `getScreenShare-vVERSÃO-linux-amd64-experimental.deb` e instale com `sudo apt install ./ARQUIVO.deb`. Ele é feito para Ubuntu 24.04 ou mais novo e para derivadas. Em outras distribuições, [compile o cliente](experiments/tauri-capture/README.md#linux).
 
 Na primeira execução, configure a URL do servidor de tokens e o código de acesso em **Configurações → Geral → Conexão**.
 
-| Recurso | Windows x64 | Linux x64 |
-| --- | --- | --- |
-| Tela e janela | Seletor do sistema | Seletor do sistema e portal no Wayland |
-| Câmera | Disponível | Disponível |
-| Codificação por GPU | Conforme WebView2, driver e codec | VA-API, conforme Chromium, driver e codec |
-| Áudio do computador | WASAPI com exclusão do Discord | Monitor de saída via PulseAudio/PipeWire |
-| Atualização pelo aplicativo | Disponível | Instalação manual da nova versão |
+| Recurso | Windows x64 | Linux x64 (Electron) | Linux x64 (Tauri) |
+| --- | --- | --- | --- |
+| Tela e janela | Seletor do sistema | Seletor do sistema e portal no Wayland | Portal do sistema |
+| Câmera | Disponível | Disponível | Disponível |
+| Codificação por GPU | Conforme WebView2, driver e codec | VA-API, conforme Chromium, driver e codec | VA-API ou NVENC, conforme driver e GStreamer |
+| Áudio do computador | WASAPI com exclusão do Discord | Monitor de saída via PulseAudio/PipeWire | PipeWire, sem o Discord |
+| Servidor no próprio computador | Não | Não | Experimental |
+| Atualização pelo aplicativo | Disponível | Instalação manual da nova versão | Instalação manual da nova versão |
 
 O seletor de captura Wayland depende do backend de portal correspondente. A captura e a transmissão no Electron ainda devem ser validadas em cada ambiente Wayland e com codificação por GPU.
 
@@ -104,7 +113,7 @@ Rode `npm run tauri:build` no Windows para gerar o instalador NSIS. No Linux, `n
 
 1. Atualize a versão em `package.json`, `package-lock.json`, `experiments/tauri-capture/Cargo.toml` e `experiments/tauri-capture/tauri.conf.json`; execute `npm test`, compile o Tauri no Windows e gere o AppImage Electron no Linux.
 2. No GitHub, crie uma release com a tag `vVERSÃO`, apontando para o commit da versão.
-3. Ao publicar a release, o workflow `.github/workflows/release.yml` gera o instalador Tauri do Windows e o AppImage Electron do Linux. Acompanhe a execução na aba **Actions**; os downloads ficam prontos quando o workflow terminar.
+3. Ao publicar a release, o workflow `.github/workflows/release.yml` gera o instalador Tauri do Windows, o AppImage Electron e o `.deb` experimental do Linux. Acompanhe a execução na aba **Actions**; os downloads ficam prontos quando o workflow terminar.
 
 O workflow usa o token automático do GitHub Actions para anexar os pacotes à release publicada.
 
@@ -133,7 +142,7 @@ A mensagem `No such interface org.freedesktop.portal.ScreenCast` indica que o po
 
 ### Áudio do computador
 
-Ao marcar **Compartilhar o áudio do computador**, no Windows o app captura o loopback pelo WASAPI e exclui o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. No Linux, instale `pulseaudio-utils` e mantenha PulseAudio ou PipeWire com `pipewire-pulse` ativo. O app captura a saída padrão pelo monitor PulseAudio (`parec`). Essa captura inclui todo o som reproduzido na saída padrão, inclusive áudio do Discord e dos participantes da sala; use fones para evitar retorno. Se a captura não iniciar, a tela continua sendo compartilhada sem áudio.
+Ao marcar **Compartilhar o áudio do computador**, no Windows o app captura o loopback pelo WASAPI e exclui o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. No cliente Tauri para Linux, o app soma direto do PipeWire o que cada programa toca, menos o Discord e o próprio getScreenShare; não precisa instalar nada além do PipeWire. No AppImage do Linux, instale `pulseaudio-utils` e mantenha PulseAudio ou PipeWire com `pipewire-pulse` ativo. Ali o app captura a saída padrão pelo monitor PulseAudio (`parec`). Essa captura inclui todo o som reproduzido na saída padrão, inclusive áudio do Discord e dos participantes da sala; use fones para evitar retorno. Se a captura não iniciar, a tela continua sendo compartilhada sem áudio.
 
 ## Onde mexer na responsividade
 
@@ -151,16 +160,17 @@ Em cada tela recebida, o botão de informação alterna entre resumo, detalhes c
 
 O app prioriza H.264 High quando o WebView anuncia suporte a esse perfil, preservando os demais para compatibilidade com o servidor. O painel "Seu envio" mostra o perfil negociado e o encoder informado pelo navegador. O LiveKit está fixado na versão 2.23.0 porque a configuração de preferência usa seu evento de criação do sender e o acesso ao transceiver do transporte.
 
-No Linux, o driver e o WebViewGTK precisam oferecer codificação para o codec escolhido; confira o encoder mostrado no painel "Seu envio" durante a transmissão.
+No cliente Tauri para Linux, o app testa os encoders do GStreamer nesta ordem: VA-API (AMD e Intel), NVENC (NVIDIA) e processador. O painel "Seu envio" mostra qual ficou em uso. Com AMD, algumas distribuições separam a codificação H.264 do driver principal; o comando `vainfo` precisa listar `VAProfileH264High` com `VAEntrypointEncSlice`.
 
 Se aparecer "processador", teste desligar o simulcast nas configurações e compartilhar de novo. A disponibilidade geral da GPU não garante que o perfil negociado ou a configuração de transmissão possam usar hardware.
 
 ## Estrutura
 
 - `experiments/tauri-capture/src/`: shell Tauri, bandeja, áudio WASAPI e comandos nativos
+- `experiments/tauri-capture/src/linux/`: captura, codificação, áudio, câmera e servidor local no Linux
 - `renderer/`: interface (`index.html`, `style.css`, `js/`, `fonts/`)
 - `scripts/prepare-tauri-frontend.js`: prepara o renderer e copia o bundle LiveKit
 - `test/`: testes do renderer e da lógica de captura
-- `.github/workflows/release.yml`: builds Tauri para Windows e Electron para Linux
+- `.github/workflows/release.yml`: builds Tauri para Windows e Linux, e Electron para Linux
 - `server/`: servidor de tokens
 - `build/`: ícone do app

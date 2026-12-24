@@ -16,6 +16,12 @@
   "bundle": {
     "active": true,
     "icon": ["icons/icon.png", "icons/icon.ico"],
-    "windows": { "nsis": { "displayLanguageSelector": false, "installMode": "currentUser" } }
+    "category": "Video",
+    "shortDescription": "Compartilhamento de tela em tempo real",
+    "windows": { "nsis": { "displayLanguageSelector": false, "installMode": "currentUser" } },
+    "linux": { "deb": {
+      "depends": ["libgstreamer1.0-0", "libgstreamer-plugins-base1.0-0", "libpipewire-0.3-0", "gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "xdg-desktop-portal"],
+      "recommends": ["gstreamer1.0-plugins-ugly", "va-driver-all", "pipewire-pulse", "wireplumber"]
+    } }
   }
 }

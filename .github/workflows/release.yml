@@ -104,3 +104,42 @@ jobs:
           asset="$RUNNER_TEMP/getScreenShare-$RELEASE_TAG-linux-x86_64.AppImage"
           cp "$built" "$asset"
           gh release upload "$RELEASE_TAG" "$asset" --clobber
+
+  # Cliente Linux nativo, ainda experimental: o AppImage acima segue como o estável.
+  linux-native:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+      - run: npm ci
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Test native modules
+        working-directory: experiments/tauri-capture
+        run: |
+          node ../../scripts/prepare-tauri-frontend.js
+          cargo test --locked --features tauri/custom-protocol
+      - name: Build .deb
+        working-directory: experiments/tauri-capture
+        run: cargo tauri build --bundles deb
+      - name: Upload .deb
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          built=$(find experiments/tauri-capture/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)
+          test -n "$built"
+          asset="$RUNNER_TEMP/getScreenShare-$RELEASE_TAG-linux-amd64-experimental.deb"
+          cp "$built" "$asset"
+          gh release upload "$RELEASE_TAG" "$asset" --clobber
