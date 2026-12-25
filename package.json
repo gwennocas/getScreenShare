@@ -1,6 +1,6 @@
 {
   "name": "getscreenshare",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Compartilhamento de tela em tempo real (Tauri, Electron e LiveKit)",
   "main": "main.js",
   "desktopName": "getScreenShare",
