@@ -5,7 +5,14 @@ Cada pessoa entra numa sala pelo nome, escolhe uma tela ou janela e os participa
 
 ## Cliente desktop
 
-O cliente Windows usa Tauri. O Linux mantém Electron/Chromium como versão estável. Há um caminho experimental de Tauri para Linux: ele usa `tauri-plugin-webrtc`, que fornece uma implementação WebRTC em Rust quando o WebKitGTK não oferece `RTCPeerConnection`, e o seletor de tela usa o portal PipeWire no Wayland. Esse caminho ainda precisa de validação com LiveKit, câmera, captura e distribuição antes de substituir o Electron. A shell Tauri fica em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
+O cliente Windows usa Tauri. No Linux há dois:
+
+- **Electron (estável):** o AppImage, com Chromium dentro.
+- **Tauri (experimental):** sem Chromium. A tela, a câmera e o som vêm direto do PipeWire, o vídeo é codificado pelo GStreamer (na placa de vídeo quando há VA-API ou NVENC) e o WebRTC roda em Rust. O WebKitGTK do sistema desenha só a interface. Ele substitui o Electron depois de validado em computadores reais.
+
+A shell Tauri fica em [`experiments/tauri-capture`](experiments/tauri-capture/README.md).
+
+O estilo do app muda em **Configurações → Aparência**. O Gruber Darker usa as cores do [gruber-darker-theme](https://github.com/rexim/gruber-darker-theme), de rexim (licença MIT).
 
 Durante o compartilhamento, use **Trocar tela** para escolher outra tela ou janela sem parar a transmissão. Confirme a nova fonte no seletor; o áudio, a câmera e a qualidade atual são mantidos. No Wayland, a escolha acontece no portal do sistema. Se cancelar a escolha ou a nova captura falhar, a fonte atual continua sendo transmitida.
 
@@ -23,16 +30,19 @@ Baixe a versão desejada em [Releases](https://github.com/gwennocas/getScreenSha
 
 - **Windows x64:** execute `getScreenShare-Tauri-Setup-vVERSÃO.exe`.
 - **Linux x64:** baixe `getScreenShare-vVERSÃO-linux-x86_64.AppImage`, permita a execução nas propriedades do arquivo e abra-o. Pelo terminal, use `chmod +x getScreenShare-*.AppImage` e execute o arquivo baixado. Algumas distribuições precisam do pacote de compatibilidade do FUSE 2 para abrir AppImages.
+- **Linux x64, cliente experimental:** ainda não é publicado nas releases. Para experimentar, [compile o cliente](experiments/tauri-capture/README.md#linux).
+- **Nix e NixOS, cliente experimental:** na pasta do repositório, rode `nix run .`. Veja o que o sistema precisa ter [nas instruções para Nix](experiments/tauri-capture/README.md#nix-e-nixos).
 
 Na primeira execução, configure a URL do servidor de tokens e o código de acesso em **Configurações → Geral → Conexão**.
 
-| Recurso | Windows x64 | Linux x64 |
-| --- | --- | --- |
-| Tela e janela | Seletor do sistema | Seletor do sistema e portal no Wayland |
-| Câmera | Disponível | Disponível |
-| Codificação por GPU | Conforme WebView2, driver e codec | VA-API, conforme Chromium, driver e codec |
-| Áudio do computador | WASAPI com exclusão do Discord | Monitor de saída via PulseAudio/PipeWire |
-| Atualização pelo aplicativo | Disponível | Instalação manual da nova versão |
+| Recurso | Windows x64 | Linux x64 (Electron) | Linux x64 (Tauri) |
+| --- | --- | --- | --- |
+| Tela e janela | Seletor do sistema | Seletor do sistema e portal no Wayland | Portal do sistema |
+| Câmera | Disponível | Disponível | Disponível |
+| Codificação por GPU | Conforme WebView2, driver e codec | VA-API, conforme Chromium, driver e codec | VA-API ou NVENC, conforme driver e GStreamer |
+| Áudio do computador | WASAPI com exclusão do Discord | Monitor de saída via PulseAudio/PipeWire | PipeWire, sem o Discord |
+| Servidor no próprio computador | Não | Não | Experimental |
+| Atualização pelo aplicativo | Disponível | Instalação manual da nova versão | Instalação manual da nova versão |
 
 O seletor de captura Wayland depende do backend de portal correspondente. A captura e a transmissão no Electron ainda devem ser validadas em cada ambiente Wayland e com codificação por GPU.
 
@@ -47,25 +57,48 @@ Para testar a transmissão, abra o app em dois computadores, entre na mesma sala
 
 ## Usar com amigos: servidor de tokens
 
-O aplicativo usa exclusivamente um servidor de tokens. As credenciais do LiveKit ficam no servidor; o app não lê arquivos `.env` nem gera tokens localmente.
+O vídeo passa pelo [LiveKit](https://livekit.io), e um servidor pequeno, na pasta `server/`, guarda a chave dele e entrega a cada pessoa um token para entrar na sala. A chave nunca fica no app: quem usa só precisa do endereço do servidor e de um código de acesso.
 
-A pasta `server/` tem um servidor pequeno que guarda a chave e entrega os tokens. Quem usa o app só precisa do endereço do servidor e de um código de acesso. Para hospedar outra instância no Render, clone ou faça um fork deste repositório, publique com suas próprias credenciais e configure a nova URL no app. Todos que usam essa instância compartilham o mesmo endereço de servidor.
+Basta uma pessoa do grupo hospedar. O mesmo código roda no Cloudflare Workers ou no Node; escolha um dos dois. Antes, crie um projeto no [LiveKit Cloud](https://cloud.livekit.io) e copie `server/.env.example` para `server/.env`, com as chaves do projeto (**Settings → Keys**) e um código de acesso longo.
 
-1. Entre em `server/`, copie `.env.example` para `.env` e preencha os dados do LiveKit e o `ACCESS_CODE`.
-2. Rode `npm install` e `npm start` (porta 8787 por padrão). Teste abrindo `http://localhost:8787/health`.
-3. Para publicar no Render, este projeto inclui `render.yaml`. Envie o conteúdo desta pasta para um repositório GitHub; no Render, escolha **New + → Blueprint**, conecte o repositório e informe as variáveis secretas solicitadas. A configuração aponta para `server/`, usa `npm ci` e `npm start`, configura `/health` como health check e ativa `TRUST_PROXY=1`. Alternativamente, crie um Web Service manualmente com Root Directory `server`, Build Command `npm ci`, Start Command `npm start` e Health Check Path `/health`.
-4. Depois do deploy, teste `https://SEU-SERVICO.onrender.com/health`. A resposta deve ser `{"ok":true}`.
-5. No app, abra **Configurações → Geral → Conexão**, cole somente a URL base do serviço (por exemplo, `https://SEU-SERVICO.onrender.com`, sem `/token`) e o mesmo código definido em `ACCESS_CODE`, e clique em "Testar servidor".
+### No Cloudflare Workers
 
-Defina `LIVEKIT_URL`, `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` com as credenciais do seu projeto no LiveKit Cloud, além de um `ACCESS_CODE` longo e difícil de adivinhar. O servidor se recusa a iniciar se `ACCESS_CODE` estiver ausente. Nunca coloque o API Secret no repositório GitHub nem no app dos seus amigos. O servidor limita 30 pedidos por minuto por endereço e só aceita nomes de sala simples.
+É o caminho recomendado: funciona no plano grátis e responde na hora, porque não suspende o serviço quando ninguém está usando. Você precisa de uma conta na Cloudflare e do Node.js.
+
+```bash
+cd server
+npx wrangler login
+npx wrangler deploy --secrets-file .env
+```
+
+No fim, o terminal mostra o endereço, parecido com `https://getscreenshare-tokens.SEU-NOME.workers.dev`. Para publicar uma versão nova depois, rode só `npx wrangler deploy`; para trocar o código de acesso, `npx wrangler secret put ACCESS_CODE`.
+
+### No Render ou em outro computador com Node
+
+Com o Node.js 20.12 ou mais novo, rode `npm start` dentro de `server/` (porta 8787 por padrão).
+
+Para o Render, este projeto inclui o `render.yaml`: envie o repositório para o GitHub, escolha **New + → Blueprint** no Render e informe as variáveis pedidas. O plano grátis suspende o serviço depois de 15 minutos sem uso, e a primeira conexão seguinte pode levar cerca de um minuto.
+
+### No seu próprio computador (experimental)
+
+No cliente Tauri para Linux, ligue **Usar este computador como servidor** em Configurações. Nada fica publicado na internet: o app roda o LiveKit e assina os acessos na sua máquina. Na primeira vez ele baixa o LiveKit oficial (cerca de 21 MB, licença Apache 2.0) e confere o arquivo antes de usar.
+
+Clique em **Copiar convite** e mande o link. Quem recebe abre no navegador, no computador ou no celular, ou cola no campo da sala do app. Para o app aceitar o convite, a pessoa precisa desta versão ou de uma mais nova.
+
+- Na mesma rede, basta o convite. Se ele não abrir, libere no firewall as portas 8787 (TCP) e 7882 (UDP).
+- De fora, use uma VPN como a Tailscale nos dois lados e escolha essa rede antes de copiar o convite. A conexão da página é HTTP comum, então não abra as portas direto para a internet.
+- Seu computador envia o vídeo para cada pessoa que assiste. Com 8 Mb/s e quatro pessoas, são 32 Mb/s de envio.
+- A sala acaba quando você fecha o app. Desligar a opção troca o código, e os convites antigos param de valer.
+
+### Conectar o app
+
+Abra **Configurações → Geral → Conexão**, cole o endereço do servidor (sem `/token`) e o código de acesso e clique em **Testar servidor**. Se preferir conferir pelo navegador, o endereço com `/health` no fim deve responder `{"ok":true}`.
+
+O servidor recusa nomes de sala fora do padrão e limita cada endereço a 30 pedidos por minuto. Nunca publique o `.env` nem envie o API Secret aos seus amigos.
 
 ### Assistir pelo celular
 
-O servidor também entrega um visualizador para celular em `/` (ou `/mobile`). Abra o endereço público do servidor de tokens no navegador do telefone, informe o mesmo nome de sala e código de acesso usados no app desktop e entre. O visualizador pode receber tela e áudio e participar do chat; o token dele não permite publicar vídeo ou áudio. Ele não transmite a tela do telefone.
-
-O Blueprint do Render já inclui a pasta `server/mobile/`; depois de publicar uma nova versão do repositório no serviço, o endereço existente do servidor passa a abrir o visualizador. A primeira carga busca o cliente LiveKit 2.23.0 pelo jsDelivr, então o telefone precisa de internet.
-
-**Nota do plano gratuito:** o Render suspende serviços web gratuitos após 15 minutos sem tráfego e pode levar cerca de um minuto para acordar no próximo pedido. A primeira tentativa de conectar ao app depois desse período pode demorar.
+Abra o endereço do servidor no navegador do telefone e entre com o nome da sala e o código de acesso. Dá para assistir, ouvir e usar o chat; o token do celular não permite transmitir. A página busca o cliente do LiveKit no jsDelivr, então o telefone precisa de internet.
 
 ## Gerar o instalador
 
@@ -110,7 +143,7 @@ A mensagem `No such interface org.freedesktop.portal.ScreenCast` indica que o po
 
 ### Áudio do computador
 
-Ao marcar **Compartilhar o áudio do computador**, no Windows o app captura o loopback pelo WASAPI e exclui o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. No Linux, instale `pulseaudio-utils` e mantenha PulseAudio ou PipeWire com `pipewire-pulse` ativo. O app captura a saída padrão pelo monitor PulseAudio (`parec`). Essa captura inclui todo o som reproduzido na saída padrão, inclusive áudio do Discord e dos participantes da sala; use fones para evitar retorno. Se a captura não iniciar, a tela continua sendo compartilhada sem áudio.
+Ao marcar **Compartilhar o áudio do computador**, no Windows o app captura o loopback pelo WASAPI e exclui o Discord e seus processos filhos. O recurso exige Windows x64, Discord aberto e Windows 10 versão 2004 ou mais recente. No cliente Tauri para Linux, o app soma direto do PipeWire o que cada programa toca, menos o Discord e o próprio getScreenShare; não precisa instalar nada além do PipeWire. No AppImage do Linux, instale `pulseaudio-utils` e mantenha PulseAudio ou PipeWire com `pipewire-pulse` ativo. Ali o app captura a saída padrão pelo monitor PulseAudio (`parec`). Essa captura inclui todo o som reproduzido na saída padrão, inclusive áudio do Discord e dos participantes da sala; use fones para evitar retorno. Se a captura não iniciar, a tela continua sendo compartilhada sem áudio.
 
 ## Onde mexer na responsividade
 
@@ -128,16 +161,18 @@ Em cada tela recebida, o botão de informação alterna entre resumo, detalhes c
 
 O app prioriza H.264 High quando o WebView anuncia suporte a esse perfil, preservando os demais para compatibilidade com o servidor. O painel "Seu envio" mostra o perfil negociado e o encoder informado pelo navegador. O LiveKit está fixado na versão 2.23.0 porque a configuração de preferência usa seu evento de criação do sender e o acesso ao transceiver do transporte.
 
-No Linux, o driver e o WebViewGTK precisam oferecer codificação para o codec escolhido; confira o encoder mostrado no painel "Seu envio" durante a transmissão.
+No cliente Tauri para Linux, o app testa os encoders do GStreamer nesta ordem: VA-API (AMD e Intel), NVENC (NVIDIA) e processador. O painel "Seu envio" mostra qual ficou em uso. Com AMD, algumas distribuições separam a codificação H.264 do driver principal; o comando `vainfo` precisa listar `VAProfileH264High` com `VAEntrypointEncSlice`.
 
 Se aparecer "processador", teste desligar o simulcast nas configurações e compartilhar de novo. A disponibilidade geral da GPU não garante que o perfil negociado ou a configuração de transmissão possam usar hardware.
 
 ## Estrutura
 
 - `experiments/tauri-capture/src/`: shell Tauri, bandeja, áudio WASAPI e comandos nativos
+- `experiments/tauri-capture/src/linux/`: captura, codificação, áudio, câmera e servidor local no Linux
 - `renderer/`: interface (`index.html`, `style.css`, `js/`, `fonts/`)
 - `scripts/prepare-tauri-frontend.js`: prepara o renderer e copia o bundle LiveKit
 - `test/`: testes do renderer e da lógica de captura
-- `.github/workflows/release.yml`: builds Tauri para Windows e Electron para Linux
+- `.github/workflows/release.yml`: builds Tauri para Windows e Linux, e Electron para Linux
 - `server/`: servidor de tokens
+- `flake.nix` e `nix/`: cliente Linux nativo para Nix
 - `build/`: ícone do app

@@ -53,7 +53,10 @@ function harness({ captureError, replaceError, capturePromise, replacePromise, c
   const messages = [];
   const audio = { id: 'audio-existente' };
   const context = vm.createContext({
-    LivekitClient: { Track: { Source: { ScreenShare: 'screen_share' } } },
+    LivekitClient: {
+      Track: { Source: { ScreenShare: 'screen_share', Camera: 'camera' } },
+      RoomEvent: new Proxy({}, { get: (_target, name) => name }),
+    },
     document: { getElementById: element, querySelector: element },
     navigator: { mediaDevices: { async getDisplayMedia(options) {
       calls.capture++;
@@ -293,3 +296,29 @@ test('resolução da fonte não limita as dimensões ao trocar de tela', async (
   assert.equal(h.calls.captureOptions.video.height, undefined);
   assert.equal(h.calls.captureOptions.video.frameRate.max, 60);
 });
+
+for (const returns of [true, false]) {
+  test(`reconexão ${returns ? 'mantém' : 'encerra'} a transmissão que ${returns ? '' : 'não '}voltou`, () => {
+    const h = harness();
+    const handlers = {};
+    const active = {
+      state: 'connected', localParticipant: h.context.participant,
+      on(event, handler) { handlers[event] = handler; return this; },
+    };
+    h.context.active = active;
+    h.context.participant.getTrackPublication = () => (returns ? { track: h.local } : undefined);
+    h.run('setConnQuality = () => {}; toast = () => ({ dismiss() {} }); bindRoomEvents(active)');
+
+    active.state = 'reconnecting';
+    handlers.Reconnecting();
+    handlers.LocalTrackUnpublished({ source: 'screen_share' });
+    assert.equal(h.run('localShareTrack'), h.local, 'a tela segue sendo enviada; o app não pode dizer que parou');
+    active.state = 'connected';
+    handlers.Reconnected();
+    assert.equal(h.run('localShareTrack'), returns ? h.local : null);
+    assert.equal(h.element('btn-stop').hidden, !returns);
+
+    handlers.LocalTrackUnpublished({ source: 'screen_share' });
+    assert.equal(h.run('localShareTrack'), null);
+  });
+}

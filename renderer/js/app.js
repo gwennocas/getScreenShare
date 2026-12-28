@@ -5,7 +5,7 @@ const { Room, RoomEvent, Track } = LivekitClient;
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ROOM_RE = /^[\p{L}\p{N}_\- ]{1,64}$/u;
-const AVATAR_COLORS = ['#a4dced', '#e58a95', '#89c7b1', '#b6a7d4', '#a4b9d8'];
+const AVATAR_TINTS = 5; // cores em style.css, uma lista por estilo
 
 const els = {
   lobby: $('lobby'), roomView: $('room-view'), roomChip:$('room-chip'),
@@ -32,15 +32,17 @@ const els = {
   settings: $('settings'),
   stServerUrl: $('st-server-url'), stAccessCode:$('st-access-code'),
   stCheck: $('st-check'), stCheckResult:$('st-check-result'),
-  stCodec: $('st-codec'), stSimulcast:$('st-simulcast'), stStats: $('st-stats'), stLowLatency:$('st-lowlatency'),
+  stCodec: $('st-codec'), stSimulcast:$('st-simulcast'), stSimulcastOption: $('st-simulcast-option'), stStats: $('st-stats'), stLowLatency:$('st-lowlatency'),
   stGpu: $('st-gpu'), stGpuStatus:$('st-gpu-status'), appVersion:$('app-version'),
-  settingsTabGeneral: $('settings-tab-general'), settingsTabUpdates: $('settings-tab-updates'),
+  settingsTabGeneral: $('settings-tab-general'), settingsTabLook: $('settings-tab-look'), settingsTabUpdates: $('settings-tab-updates'),
   settingsPaneGeneral: $('settings-pane-general'), settingsPaneUpdates: $('settings-pane-updates'),
+  settingsPaneLook: $('settings-pane-look'), stThemes: $('st-themes'),
   stUpdateVersion: $('st-update-version'), stUpdateCheck: $('st-update-check'),
   stUpdateAction: $('st-update-action'), stUpdateStatus: $('st-update-status'),
   settingsClose: $('settings-close'), settingsDone:$('settings-done'),
 };
 
+let localServer = null; // veja local-server.js
 let room = null;
 let leaving = false;
 let focusedId = null;
@@ -199,15 +201,13 @@ async function joinRoom(event) {
     return;
   }
 
-  const s = getSettings();
   els.join.disabled = true;
   els.join.textContent = 'Conectando';
 
   try {
     const identity = `${name.replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 24) || 'user'}-${Math.random().toString(36).slice(2, 7)}`;
     const { token, url } = await window.api.getToken({
-      serverUrl: s.serverUrl,
-      accessCode: s.accessCode,
+      ...await localServer.address(),
       room: roomName,
       identity,
       name,
@@ -219,7 +219,9 @@ async function joinRoom(event) {
     });
     installH264ProfilePreference(r, getSettings);
     bindRoomEvents(r);
-    await r.connect(url, token);
+    // Sem TLS o servidor está na rede local ou na VPN: dispensa perguntar o
+    // próprio endereço a um serviço de fora.
+    await r.connect(url, token, url.startsWith('ws:') ? { rtcConfig: { iceServers: [] } } : {});
     try { await r.startAudio(); } catch (_) { /* sem problema */ }
 
     room = r;
@@ -299,6 +301,9 @@ function bindRoomEvents(r) {
     .on(RoomEvent.TrackUnpublished, renderPeople)
     .on(RoomEvent.LocalTrackPublished, renderPeople)
     .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      // Ao refazer a conexão, o LiveKit retira tudo e publica de novo: não é o
+      // fim. O que não voltar é encerrado em Reconnected.
+      if (r.state === 'reconnecting') return;
       if (pub.source === Track.Source.ScreenShare) onShareEnded();
       if (pub.source === Track.Source.Camera) onCameraEnded();
       renderPeople();
@@ -312,6 +317,12 @@ function bindRoomEvents(r) {
       if (reconnectToast) reconnectToast.dismiss();
       toast('Reconectado', { kind: 'ok' });
       setConnQuality('unknown');
+      const published = (track, source) => r.localParticipant.getTrackPublication(source)?.track === track;
+      if (localShareTrack && !published(localShareTrack, Track.Source.ScreenShare)) onShareEnded();
+      if (localCameraTrack && !published(localCameraTrack, Track.Source.Camera)) onCameraEnded();
+      // A câmera pode ter sido reaberta no caminho.
+      if (localCameraTrack) watchCamera(localCameraTrack);
+      renderPeople();
     })
     .on(RoomEvent.Disconnected, () => {
       if (reconnectToast) reconnectToast.dismiss();
@@ -443,7 +454,7 @@ function renderPeople() {
 
     const av = document.createElement('span');
     av.className = 'avatar';
-    av.style.background = AVATAR_COLORS[hashIndex(p.identity, AVATAR_COLORS.length)];
+    av.dataset.tint = hashIndex(p.identity, AVATAR_TINTS);
     av.textContent = (displayName(p).trim()[0] || '?').toUpperCase();
 
     const nm = document.createElement('span');
@@ -692,6 +703,14 @@ function updateGrid() {
     : 'Compartilhe sua tela ou ligue a câmera. Os vídeos da sala aparecem aqui.';
 }
 
+// O app do Linux codifica só nos codecs que anuncia, em uma camada.
+function videoPublishOptions() {
+  const { codec, simulcast } = getSettings();
+  const native = window.api.nativeVideoCodecs;
+  if (!native) return { videoCodec: codec, simulcast };
+  return { videoCodec: native.includes(codec) ? codec : native[0], simulcast: false };
+}
+
 // ---------- Câmera ----------
 
 async function listCameras() {
@@ -731,7 +750,11 @@ async function detectCameras() {
   els.cameraPickerStart.disabled = true;
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    // O navegador só diz o nome das câmeras depois da permissão. No Linux, a
+    // lista vem do próprio app e já está completa.
+    if (!window.api.nativeVideoCodecs) {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
     await listCameras();
     els.cameraHint.textContent = 'Escolha o dispositivo. A câmera será mostrada sem o microfone.';
   } catch (err) {
@@ -754,7 +777,7 @@ async function startCamera() {
     const pub = await activeRoom.localParticipant.setCameraEnabled(
       true,
       deviceId ? { deviceId: { exact: deviceId } } : undefined,
-      { videoCodec: getSettings().codec, simulcast: getSettings().simulcast }
+      videoPublishOptions()
     );
     if (!pub || !pub.track) throw new Error('Não foi possível publicar a câmera.');
     if (room !== activeRoom || !els.cameraPicker.open) {
@@ -763,11 +786,9 @@ async function startCamera() {
       return;
     }
     localCameraTrack = pub.track;
-    pub.track.mediaStreamTrack.addEventListener('ended', () => {
-      if (localCameraTrack === pub.track) void stopCamera();
-    }, { once: true });
     saveSettings({ cameraDeviceId: deviceId });
     addTile(activeRoom.localParticipant, pub.track, Track.Source.Camera);
+    watchCamera(pub.track);
     els.cameraPicker.close();
     els.camera.hidden = true;
     els.cameraStop.hidden = false;
@@ -781,6 +802,23 @@ async function startCamera() {
     cameraBusy = false;
     els.camera.disabled = false;
   }
+}
+
+function watchCamera(track) {
+  const capture = track.mediaStreamTrack;
+  capture.addEventListener('ended', ({ reason }) => {
+    if (localCameraTrack !== track || track.mediaStreamTrack !== capture) return;
+    if (reason) toast(reason, { kind: 'warn' });
+    void stopCamera();
+  }, { once: true });
+  previewCamera();
+}
+
+// A própria câmera, só enquanto a janela aparece.
+function previewCamera() {
+  if (!localCameraTrack) return;
+  window.api.setPreview?.(localCameraTrack.mediaStreamTrack, !document.hidden)
+    ?.catch((err) => console.warn('Prévia da câmera:', err));
 }
 
 async function stopCamera() {
@@ -924,6 +962,7 @@ async function startScreenAudioTrack() {
   };
   await stopScreenAudioTrack();
   ensureCurrent();
+  if (window.api.captureScreenAudio) return publishNativeScreenAudio(activeRoom, ensureCurrent);
 
   const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   let node = null;
@@ -994,6 +1033,34 @@ async function startScreenAudioTrack() {
   }
 }
 
+// No Linux o app já entrega uma faixa pronta, codificada em estéreo.
+async function publishNativeScreenAudio(activeRoom, ensureCurrent) {
+  const track = await window.api.captureScreenAudio();
+  try {
+    ensureCurrent();
+    await activeRoom.localParticipant.publishTrack(track, {
+      source: Track.Source.ScreenShareAudio,
+      audioPreset: { maxBitrate: 160_000 },
+      forceStereo: true,
+      dtx: false,
+      red: false,
+    });
+    ensureCurrent();
+    if (track.readyState === 'ended') throw new Error('A captura de áudio parou.');
+  } catch (err) {
+    try { await activeRoom.localParticipant.unpublishTrack(track, false); } catch (_) { /* não publicada */ }
+    track.stop();
+    throw err;
+  }
+  excludedAudioTrack = track;
+  track.addEventListener('ended', (event) => {
+    if (excludedAudioTrack !== track) return;
+    void stopScreenAudioTrack().then(() => {
+      toast(`O áudio parou; a tela continua compartilhada. ${event.reason || ''}`.trim(), { kind: 'warn' });
+    });
+  }, { once: true });
+}
+
 async function stopScreenAudioTrack() {
   // Zera o estado antes do primeiro await para tornar chamadas simultâneas idempotentes.
   const track = excludedAudioTrack;
@@ -1055,8 +1122,7 @@ async function startShare() {
         ...(q.width === 0 ? { video: { frameRate: { ideal: q.fps, max: q.fps } } } : {}),
       },
       {
-        videoCodec: s.codec,
-        simulcast: s.simulcast,
+        ...videoPublishOptions(),
         screenShareEncoding: { maxBitrate: q.bitrate, maxFramerate: q.fps },
         // Se a rede piorar, baixa a resolução em vez de travar os frames
         degradationPreference: 'maintain-framerate',
@@ -1109,6 +1175,8 @@ async function startShare() {
       publishedTrack.stop();
       onShareEnded();
     }
+    // Fechar o seletor do sistema é desistir, não um erro.
+    if (!publishedTrack && err.name === 'NotAllowedError' && (usesWaylandPortal || usesSystemPicker)) return;
     toast(`Não foi possível compartilhar. ${friendlyError(err)}`, { kind: 'error' });
   } finally {
     shareBusy = false;
@@ -1120,9 +1188,16 @@ async function startShare() {
 }
 
 function watchShareCapture(track, capture) {
-  capture.addEventListener('ended', () => {
-    if (localShareTrack === track && track.mediaStreamTrack === capture) void stopShare();
+  capture.addEventListener('ended', (event) => {
+    if (localShareTrack !== track || track.mediaStreamTrack !== capture) return;
+    void stopShare();
+    if (event.reason) toast(`A transmissão parou. ${event.reason}`, { kind: 'warn' });
   }, { once: true });
+  if (showOwnPreview) showPreviewOf(track, true);
+}
+
+function showPreviewOf(track, enabled) {
+  window.api.setPreview?.(track.mediaStreamTrack, enabled)?.catch((err) => console.warn('Prévia:', err));
 }
 
 async function switchShare() {
@@ -1272,11 +1347,13 @@ function fillSettings() {
   const s = getSettings();
   els.stServerUrl.value = s.serverUrl;
   els.stAccessCode.value = s.accessCode;
-  els.stCodec.value = s.codec;
+  els.stCodec.value = videoPublishOptions().videoCodec;
   els.stSimulcast.checked = s.simulcast;
   els.stStats.checked = s.showStats;
   els.stLowLatency.checked = s.lowLatency;
   els.stCheckResult.textContent = '';
+  $('st-local').disabled = !!room;
+  localServer.refresh();
 }
 
 function openSettings() {
@@ -1290,6 +1367,10 @@ async function refreshGpuStatus() {
   els.stGpuStatus.textContent = 'Consultando a codificação de vídeo…';
   try {
     const gpu = await window.api.getGpuStatus();
+    if ('encoder' in gpu) {
+      els.stGpuStatus.textContent = nativeEncoderStatus(gpu);
+      return;
+    }
     const enabled = ['enabled', 'enabled_on', 'enabled_force', 'enabled_force_on', 'enabled_readback'].includes(gpu.videoEncode);
     if (!gpu.hardwareAcceleration) {
       els.stGpuStatus.textContent = 'Aceleração gráfica desativada neste dispositivo. Abra o diagnóstico para mais detalhes.';
@@ -1305,12 +1386,33 @@ async function refreshGpuStatus() {
   }
 }
 
+function nativeEncoderStatus({ videoEncode, encoder }) {
+  if (videoEncode === 'enabled') return `A placa de vídeo codifica a transmissão: ${encoder}.`;
+  if (videoEncode === 'software') {
+    return `O processador codifica a transmissão (${encoder}). Para usar a placa de vídeo, instale o driver VA-API (AMD e Intel) ou NVENC (NVIDIA) e o pacote "bad" de plugins do GStreamer.`;
+  }
+  return 'Nenhum encoder de vídeo foi encontrado. Instale os pacotes "bad" e "ugly" de plugins do GStreamer para compartilhar a tela.';
+}
+
+// Tira da tela o que não muda nada neste sistema.
+function hideUnusedSettings() {
+  const native = window.api.nativeVideoCodecs;
+  if (!native) return;
+  [...els.stCodec.options].forEach((option) => { if (!native.includes(option.value)) option.remove(); });
+  els.stSimulcastOption.hidden = true;
+  els.stGpu.hidden = true;
+}
+
 function setSettingsTab(tab) {
-  const updates = tab === 'updates';
-  els.settingsTabGeneral.setAttribute('aria-selected', String(!updates));
-  els.settingsTabUpdates.setAttribute('aria-selected', String(updates));
-  els.settingsPaneGeneral.hidden = updates;
-  els.settingsPaneUpdates.hidden = !updates;
+  const tabs = {
+    general: [els.settingsTabGeneral, els.settingsPaneGeneral],
+    look: [els.settingsTabLook, els.settingsPaneLook],
+    updates: [els.settingsTabUpdates, els.settingsPaneUpdates],
+  };
+  Object.entries(tabs).forEach(([name, [button, pane]]) => {
+    button.setAttribute('aria-selected', String(name === tab));
+    pane.hidden = name !== tab;
+  });
 }
 
 async function checkServer() {
@@ -1326,9 +1428,42 @@ async function checkServer() {
   }
 }
 
+function acceptInvite({ serverUrl, accessCode, room: roomName }) {
+  void localServer.turnOff();
+  saveSettings({ serverUrl, accessCode });
+  els.stServerUrl.value = serverUrl;
+  els.stAccessCode.value = accessCode;
+  if (cleanRoom(roomName)) {
+    els.room.value = roomName;
+    els.room.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  toast('Convite aceito. É só entrar na sala.', { kind: 'ok' });
+}
+
+async function copyInvite(link) {
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Convite copiado', { kind: 'ok' });
+  } catch (_) {
+    toast('Não foi possível copiar o convite', { kind: 'error' });
+  }
+}
+
 function bindSettings() {
+  hideUnusedSettings();
   els.settingsTabGeneral.addEventListener('click', () => setSettingsTab('general'));
+  els.settingsTabLook.addEventListener('click', () => setSettingsTab('look'));
   els.settingsTabUpdates.addEventListener('click', () => setSettingsTab('updates'));
+  renderThemes(els.stThemes, (theme) => {
+    saveSettings({ theme });
+    applyTheme(theme);
+  });
+  [els.stServerUrl, els.room].forEach((field) => field.addEventListener('paste', (event) => {
+    const invite = readInvite(event.clipboardData.getData('text'));
+    if (!invite) return;
+    event.preventDefault();
+    acceptInvite(invite);
+  }));
   els.stServerUrl.addEventListener('input', () => saveSettings({ serverUrl: els.stServerUrl.value.trim() }));
   els.stAccessCode.addEventListener('input', () => saveSettings({ accessCode: els.stAccessCode.value }));
   els.stCodec.addEventListener('change', () => saveSettings({ codec: els.stCodec.value }));
@@ -1374,6 +1509,15 @@ function closeOnBackdrop(dialog) {
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 }
 
+/** A primeira pintura revela a janela, que nasce escondida para não piscar. */
+async function paintWindow() {
+  const paint = () => window.api.paintWindow?.(themeColors());
+  document.addEventListener('themechange', paint);
+  document.body.getBoundingClientRect(); // o layout pede as fontes
+  await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 500))]);
+  await paint();
+}
+
 function init(importedSettings) {
   const s = loadSettings(importedSettings);
   els.name.value = s.name;
@@ -1383,6 +1527,13 @@ function init(importedSettings) {
   renderRecentRooms(recentRooms.slice(0, 8));
 
   els.form.addEventListener('submit', joinRoom);
+  // Os dois pontos do mapa levam o nome de quem entra e o da sala.
+  const nameMap = () => {
+    $('map-name').textContent = els.name.value.trim().slice(0, 18) || 'você';
+    $('map-room').textContent = els.room.value.trim().slice(0, 22) || 'sala';
+  };
+  els.form.addEventListener('input', nameMap);
+  nameMap();
   els.chatForm.addEventListener('submit', sendChatMessage);
   els.leave.addEventListener('click', leaveRoom);
   els.share.addEventListener('click', () => openPicker('start'));
@@ -1393,17 +1544,21 @@ function init(importedSettings) {
     showOwnPreview = !showOwnPreview;
     els.preview.textContent = showOwnPreview ? 'Esconder minha tela' : 'Mostrar minha tela';
     els.preview.setAttribute('aria-pressed', String(showOwnPreview));
+    showPreviewOf(localShareTrack, showOwnPreview);
     if (showOwnPreview) addTile(room.localParticipant, localShareTrack, Track.Source.ScreenShare);
     else removeTile(tileId(room.localParticipant, Track.Source.ScreenShare));
   });
   els.camera.addEventListener('click', openCameraPicker);
   els.cameraStop.addEventListener('click', stopCamera);
+  document.addEventListener('visibilitychange', previewCamera);
   els.cameraPickerStart.addEventListener('click', startCamera);
   els.cameraDetect.addEventListener('click', detectCameras);
   els.cameraPickerCancel.addEventListener('click', () => els.cameraPicker.close());
   els.cameraPickerClose.addEventListener('click', () => els.cameraPicker.close());
 
   els.copyRoom.addEventListener('click', async () => {
+    const invite = localServer.invite();
+    if (invite) return void await copyInvite(invite);
     try {
       await window.api.copyRoomName(els.roomName.textContent);
       toast('Nome da sala copiado', { kind: 'ok' });
@@ -1424,6 +1579,19 @@ function init(importedSettings) {
   closeOnBackdrop(els.cameraPicker);
   closeOnBackdrop(els.settings);
 
+  localServer = createLocalServer({
+    api: window.api.localServer,
+    els: {
+      option: $('st-local-option'), toggle: $('st-local'), panel: $('st-local-panel'), status: $('st-local-status'),
+      ready: $('st-local-ready'), network: $('st-local-network'), code: $('st-local-code'), copy: $('st-local-copy'),
+      port: $('st-local-port'), hosted: $('st-server-fields'),
+    },
+    getSettings,
+    saveSettings,
+    getRoom: () => (room ? els.roomName.textContent : cleanRoom(els.room.value)),
+    copy: copyInvite,
+  });
+  localServer.refresh();
   bindSettings();
   setView('lobby');
   updateGrid();
@@ -1448,6 +1616,7 @@ async function startApp() {
     } catch (_) { /* a sala continua disponível se a importação falhar */ }
   }
   init(importedSettings);
+  await paintWindow();
 }
 
 if (window.api?.onUpdaterStatus) void startApp();

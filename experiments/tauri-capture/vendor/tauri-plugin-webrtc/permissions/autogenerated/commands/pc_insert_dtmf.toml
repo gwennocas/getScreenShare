@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pc-insert-dtmf"
+description = "Enables the pc_insert_dtmf command without any pre-configured scope."
+commands.allow = ["pc_insert_dtmf"]
+
+[[permission]]
+identifier = "deny-pc-insert-dtmf"
+description = "Denies the pc_insert_dtmf command without any pre-configured scope."
+commands.deny = ["pc_insert_dtmf"]

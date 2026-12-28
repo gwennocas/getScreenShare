@@ -10,12 +10,18 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "getScreenShare", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": false }],
-    "security": { "capabilities": [{ "identifier": "main-window", "windows": ["main"], "permissions": ["core:default", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-dragging"] }, { "identifier": "linux-webrtc", "windows": ["main"], "platforms": ["linux"], "permissions": ["webrtc:default"] }], "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:;" }
+    "windows": [{ "title": "getScreenShare", "width": 1280, "height": 800, "minWidth": 960, "minHeight": 600, "decorations": false, "visible": false, "backgroundColor": "#12201d" }],
+    "security": { "capabilities": [{ "identifier": "main-window", "windows": ["main"], "permissions": ["core:default", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-dragging"] }, { "identifier": "linux-webrtc", "windows": ["main"], "platforms": ["linux"], "permissions": ["webrtc:default"] }], "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:;" }
   },
   "bundle": {
     "active": true,
     "icon": ["icons/icon.png", "icons/icon.ico"],
-    "windows": { "nsis": { "displayLanguageSelector": false, "installMode": "currentUser" } }
+    "category": "Video",
+    "shortDescription": "Compartilhamento de tela em tempo real",
+    "windows": { "nsis": { "displayLanguageSelector": false, "installMode": "currentUser" } },
+    "linux": { "deb": {
+      "depends": ["libgstreamer1.0-0", "libgstreamer-plugins-base1.0-0", "libpipewire-0.3-0", "gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav", "xdg-desktop-portal"],
+      "recommends": ["gstreamer1.0-plugins-ugly", "va-driver-all", "pipewire-pulse", "wireplumber"]
+    } }
   }
 }

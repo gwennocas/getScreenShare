@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-native-attach"
+description = "Enables the native_attach command without any pre-configured scope."
+commands.allow = ["native_attach"]
+
+[[permission]]
+identifier = "deny-native-attach"
+description = "Denies the native_attach command without any pre-configured scope."
+commands.deny = ["native_attach"]

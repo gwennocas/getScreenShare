@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-dc-set-threshold"
+description = "Enables the dc_set_threshold command without any pre-configured scope."
+commands.allow = ["dc_set_threshold"]
+
+[[permission]]
+identifier = "deny-dc-set-threshold"
+description = "Denies the dc_set_threshold command without any pre-configured scope."
+commands.deny = ["dc_set_threshold"]

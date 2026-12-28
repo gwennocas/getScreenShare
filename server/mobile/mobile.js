@@ -182,7 +182,9 @@ async function join(event) {
 
     const nextRoom = new Room({ adaptiveStream: true, dynacast: true });
     bindEvents(nextRoom);
-    await nextRoom.connect(data.url, data.token);
+    // Sem TLS o servidor está na rede local ou na VPN: dispensa perguntar o
+    // próprio endereço a um serviço de fora.
+    await nextRoom.connect(data.url, data.token, data.url.startsWith('ws:') ? { rtcConfig: { iceServers: [] } } : {});
     room = nextRoom;
     manualLeave = false;
     els.roomName.textContent = roomName;
@@ -278,3 +280,8 @@ try {
   els.name.value = localStorage.getItem('getscreenshare.mobile.name') || '';
   els.roomInput.value = localStorage.getItem('getscreenshare.mobile.room') || '';
 } catch (_) { /* armazenamento opcional */ }
+
+// O convite traz a sala e o código depois do #, que o navegador não envia.
+const invite = new URLSearchParams(location.hash.slice(1));
+if (invite.get('sala')) els.roomInput.value = invite.get('sala').slice(0, 64);
+if (invite.get('codigo')) els.code.value = invite.get('codigo');

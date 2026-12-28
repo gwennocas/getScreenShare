@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pc-add-ice"
+description = "Enables the pc_add_ice command without any pre-configured scope."
+commands.allow = ["pc_add_ice"]
+
+[[permission]]
+identifier = "deny-pc-add-ice"
+description = "Denies the pc_add_ice command without any pre-configured scope."
+commands.deny = ["pc_add_ice"]

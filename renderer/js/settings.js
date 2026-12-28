@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = {
   room: '',
   serverUrl: '',
   accessCode: '',
+  localServer: false,   // só no Linux; veja local-server.js
+  localServerNetwork: '',
   codec: 'h264',
   simulcast: true,
   quality: '1080p60',
@@ -22,6 +24,7 @@ const DEFAULT_SETTINGS = {
   cameraDeviceId: '',
   showStats: true,
   lowLatency: true,
+  theme: 'sistema',     // veja THEMES em theme.js
 };
 
 let currentSettings = { ...DEFAULT_SETTINGS };
