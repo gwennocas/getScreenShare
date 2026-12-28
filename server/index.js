@@ -40,8 +40,10 @@ function page(path) {
 async function answer(req) {
   const url = new URL(req.url, 'http://localhost');
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-  const forwarded = env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = forwarded || req.socket.remoteAddress || 'desconhecido';
+  // TRUST_PROXY = número de proxies. Cada um acrescenta um endereço no FIM; o começo o cliente inventa.
+  const proxies = Math.max(0, parseInt(env.TRUST_PROXY, 10) || 0);
+  const list = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const ip = (proxies && list.at(-proxies)) || req.socket.remoteAddress || 'desconhecido';
   const file = hasBody ? null : page(url.pathname);
   if (file) return file;
   const body = hasBody ? Readable.toWeb(req) : undefined;

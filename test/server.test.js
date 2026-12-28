@@ -103,3 +103,18 @@ test('Node: saúde, visualizador, token e corpo grande', async (t) => {
   const big = await fetch(`${base}/token`, { method: 'POST', body: 'x'.repeat(300_000) });
   assert.equal(big.status, 413);
 });
+
+test('Node: inventar o começo do x-forwarded-for não escapa do limite', async (t) => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const server = spawn(process.execPath, [join(__dirname, '../server/index.js')], { env: { ...process.env, ...env, PORT: String(port), TRUST_PROXY: '1' } });
+  t.after(() => server.kill());
+  await new Promise((resolve, reject) => { server.stdout.once('data', resolve); server.once('exit', reject); });
+  const statuses = [];
+  for (let i = 0; i < 31; i++) {
+    const response = await fetch(`http://127.0.0.1:${port}/token`, {
+      method: 'POST', headers: { 'x-forwarded-for': `1.2.3.${i}, 10.0.0.4` }, body: JSON.stringify(pedido),
+    });
+    statuses.push(response.status);
+  }
+  assert.deepEqual(statuses, [...Array(30).fill(200), 429]);
+});
