@@ -4,6 +4,8 @@ const THEMES = [
   { id: 'sistema', name: 'Seguir o sistema', note: 'Trilha clara ou escura' },
   { id: 'escuro', name: 'Trilha escura', note: 'Mapa à noite' },
   { id: 'claro', name: 'Trilha clara', note: 'Mapa de papel' },
+  { id: 'catppuccin', name: 'Catppuccin', note: 'Mocha' },
+  { id: 'gruvbox', name: 'Gruvbox', note: 'Retrô escuro' },
   { id: 'gruber', name: 'Gruber Darker', note: 'O Emacs do rexim' },
 ];
 const systemIsLight = matchMedia('(prefers-color-scheme: light)');

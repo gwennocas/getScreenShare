@@ -14,7 +14,7 @@
 
 /* Trilha: um mapa topográfico. Papel verde, tinta escura e a marcação laranja
    da trilha, que também indica quem está transmitindo. */
-[data-theme="escuro"], [data-theme="claro"] {
+[data-theme="escuro"], [data-theme="claro"], [data-theme="catppuccin"], [data-theme="gruvbox"] {
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", Consolas, monospace;
@@ -78,6 +78,59 @@
   --backdrop: rgb(30 52 45 / .45);
   --shadow: 0 24px 60px -24px rgb(22 48 42 / .45);
   --tint-0: #8fd0dc; --tint-1: #f2a08f; --tint-2: #a5d08b; --tint-3: #c9b1e4; --tint-4: #e9ca7c;
+}
+
+/* Só paletas: Catppuccin Mocha e Gruvbox escuro, com as fontes da Trilha. */
+[data-theme="catppuccin"] {
+  color-scheme: dark;
+  --bg: #1e1e2e;
+  --panel: #181825;
+  --surface: #313244;
+  --raised: #45475a;
+  --line: #45475a;
+  --text: #cdd6f4;
+  --muted: #bac2de;
+  --faint: #9399b2;
+  --accent: #cba6f7;
+  --accent-hover: #b4befe;
+  --on-accent: #11111b;
+  --live: var(--accent);
+  --ok: #a6e3a1;
+  --warn: #f9e2af;
+  --error: #f38ba8;
+  --danger: #4a2b3a;
+  --danger-line: #7d4257;
+  --on-danger: #f5c2d0;
+  --contour: #313244;
+  --backdrop: rgb(10 10 14 / .75);
+  --shadow: 0 24px 60px -20px rgb(0 0 0 / .7);
+  --tint-0: #89b4fa; --tint-1: #f38ba8; --tint-2: #a6e3a1; --tint-3: #cba6f7; --tint-4: #f9e2af;
+}
+
+[data-theme="gruvbox"] {
+  color-scheme: dark;
+  --bg: #282828;
+  --panel: #1d2021;
+  --surface: #32302f;
+  --raised: #504945;
+  --line: #504945;
+  --text: #ebdbb2;
+  --muted: #bdae93;
+  --faint: #a89984;
+  --accent: #fe8019;
+  --accent-hover: #fabd2f;
+  --on-accent: #1d2021;
+  --live: var(--accent);
+  --ok: #b8bb26;
+  --warn: #fabd2f;
+  --error: #fb4934;
+  --danger: #4a2320;
+  --danger-line: #9d3a32;
+  --on-danger: #ffd0c7;
+  --contour: #3c3836;
+  --backdrop: rgb(10 10 14 / .75);
+  --shadow: 0 24px 60px -20px rgb(0 0 0 / .7);
+  --tint-0: #83a598; --tint-1: #fb4934; --tint-2: #b8bb26; --tint-3: #d3869b; --tint-4: #fabd2f;
 }
 
 /* Gruber Darker, o tema de Emacs do rexim, com a fonte que ele usa.
