@@ -30,7 +30,7 @@ Baixe a versão desejada em [Releases](https://github.com/gwennocas/getScreenSha
 
 - **Windows x64:** execute `getScreenShare-Tauri-Setup-vVERSÃO.exe`.
 - **Linux x64:** baixe `getScreenShare-vVERSÃO-linux-x86_64.AppImage`, permita a execução nas propriedades do arquivo e abra-o. Pelo terminal, use `chmod +x getScreenShare-*.AppImage` e execute o arquivo baixado. Algumas distribuições precisam do pacote de compatibilidade do FUSE 2 para abrir AppImages.
-- **Linux x64, cliente experimental:** baixe `getScreenShare-vVERSÃO-linux-amd64-experimental.deb` e instale com `sudo apt install ./ARQUIVO.deb`. Ele é feito para Ubuntu 24.04 ou mais novo e para derivadas. Em outras distribuições, [compile o cliente](experiments/tauri-capture/README.md#linux).
+- **Linux x64, cliente experimental:** ainda não é publicado nas releases. Para experimentar, [compile o cliente](experiments/tauri-capture/README.md#linux).
 - **Nix e NixOS, cliente experimental:** na pasta do repositório, rode `nix run .`. Veja o que o sistema precisa ter [nas instruções para Nix](experiments/tauri-capture/README.md#nix-e-nixos).
 
 Na primeira execução, configure a URL do servidor de tokens e o código de acesso em **Configurações → Geral → Conexão**.
@@ -114,7 +114,7 @@ Rode `npm run tauri:build` no Windows para gerar o instalador NSIS. No Linux, `n
 
 1. Atualize a versão em `package.json`, `package-lock.json`, `experiments/tauri-capture/Cargo.toml` e `experiments/tauri-capture/tauri.conf.json`; execute `npm test`, compile o Tauri no Windows e gere o AppImage Electron no Linux.
 2. No GitHub, crie uma release com a tag `vVERSÃO`, apontando para o commit da versão.
-3. Ao publicar a release, o workflow `.github/workflows/release.yml` gera o instalador Tauri do Windows, o AppImage Electron e o `.deb` experimental do Linux. Acompanhe a execução na aba **Actions**; os downloads ficam prontos quando o workflow terminar.
+3. Ao publicar a release, o workflow `.github/workflows/release.yml` gera o instalador Tauri do Windows e o AppImage Electron do Linux. Acompanhe a execução na aba **Actions**; os downloads ficam prontos quando o workflow terminar.
 
 O workflow usa o token automático do GitHub Actions para anexar os pacotes à release publicada.
 
