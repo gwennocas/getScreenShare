@@ -57,7 +57,9 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
     if (chosen) els.network.value = chosen.url;
     els.network.closest('label').hidden = info.networks.length < 2;
     els.copy.disabled = !info.networks.length;
-    if (info.networks.length) say('Pronto. Este computador é o servidor enquanto o aplicativo estiver aberto.', 'ok');
+    els.firewall.hidden = info.firewall !== false;
+    if (info.firewall === false) say('O Windows ainda não deixa outras pessoas entrarem. Clique em "Liberar no firewall".', 'error');
+    else if (info.networks.length) say('Pronto. Este computador é o servidor enquanto o aplicativo estiver aberto.', 'ok');
     else say('Este computador não está em nenhuma rede. A sala só funciona aqui.', 'error');
   }
 
@@ -71,13 +73,13 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
     els.tailscaleOpen.onclick = () => api.openTailscale(state === 'on');
   }
 
-  /** Liga, ou só atualiza os endereços se já estiver ligado. */
-  async function start() {
+  /** Liga, ou só atualiza os endereços. `ask` deixa pedir a permissão do firewall. */
+  async function start(ask = false) {
     const mine = ++attempt;
     if (!info) say('Ligando…');
     render();
     try {
-      const started = await api.start();
+      const started = await api.start(ask);
       if (mine === attempt && isOn()) { info = started; render(); await showTailscale(); }
       return started;
     } catch (err) {
@@ -89,7 +91,7 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
   async function turn(on) {
     saveSettings({ localServer: on });
     info = null;
-    if (on) return void await start().catch(() => {});
+    if (on) return void await start(true).catch(() => {});
     attempt++;
     render();
     await api.stop();
@@ -105,6 +107,7 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
       saveSettings({ localServerNetwork: label });
     });
     els.copy.addEventListener('click', () => copy(invite()));
+    els.firewall.addEventListener('click', () => start(true).catch(() => {}));
   }
 
   const invite = () => (isOn() && els.network.value

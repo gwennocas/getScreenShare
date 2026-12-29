@@ -47,10 +47,15 @@ const PROGRAM: &str = "livekit-server";
 /// Vídeo e áudio usam uma porta só, para caber em uma regra de firewall.
 const MEDIA_PORTS: Range<u16> = 7882..7892;
 
+/// Onde o programa fica depois de baixado.
+pub fn path(directory: &Path) -> PathBuf {
+    directory.join(format!("{PROGRAM}-{VERSION}{}", std::env::consts::EXE_SUFFIX))
+}
+
 /// O programa, baixado se ainda não estiver aqui. `progress` recebe a
 /// porcentagem e devolve falso para desistir.
 pub async fn install(directory: &Path, progress: impl Fn(u8) -> bool) -> Result<PathBuf, String> {
-    let program = directory.join(format!("{PROGRAM}-{VERSION}{}", std::env::consts::EXE_SUFFIX));
+    let program = path(directory);
     if !program.is_file() {
         let (arch, sha256) =
             PACKAGE.ok_or("O servidor local não existe para o processador deste computador.")?;

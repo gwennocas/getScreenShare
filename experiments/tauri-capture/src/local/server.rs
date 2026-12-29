@@ -626,6 +626,28 @@ pub struct Info {
     url: String,
     code: String,
     networks: Vec<Place>,
+    /// Falso no Windows enquanto o firewall não deixa ninguém entrar.
+    firewall: bool,
+}
+
+/// Com `ask`, pede a permissão de administrador se faltar alguma regra.
+#[cfg(windows)]
+async fn firewall(directory: PathBuf, ask: bool) -> bool {
+    use super::firewall::{allow, allowed};
+    let program = livekit::path(&directory);
+    tokio::task::spawn_blocking(move || {
+        let Ok(app) = std::env::current_exe() else {
+            return false;
+        };
+        allowed(&app, &program) || (ask && allow(&app, &program))
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+async fn firewall(_: PathBuf, _: bool) -> bool {
+    true
 }
 
 async fn listen() -> Result<(TcpListener, u16), String> {
@@ -646,12 +668,14 @@ async fn listen() -> Result<(TcpListener, u16), String> {
 pub async fn local_server_start<R: Runtime>(
     app: AppHandle<R>,
     local: State<'_, LocalServer>,
+    ask: bool,
 ) -> Result<Info, String> {
     let stops = local.stops.load(Ordering::SeqCst);
     let mut running = local.running.lock().await;
+    let paths = app.path();
+    let data = paths.app_local_data_dir().map_err(|e| e.to_string())?;
+    let mut asked = false;
     if running.is_none() {
-        let paths = app.path();
-        let data = paths.app_local_data_dir().map_err(|e| e.to_string())?;
         let config = paths.app_config_dir().map_err(|e| e.to_string())?;
         let shown = AtomicU8::new(u8::MAX);
         let program = livekit::install(&data.join("livekit"), |percent| {
@@ -670,6 +694,9 @@ pub async fn local_server_start<R: Runtime>(
                 code
             }
         };
+        // Antes de abrir a porta, para o Windows não mostrar o aviso dele.
+        firewall(data.join("livekit"), ask).await;
+        asked = true;
         let (listener, port) = listen().await?;
         let assets = app.clone();
         let library = move || {
@@ -681,6 +708,7 @@ pub async fn local_server_start<R: Runtime>(
         let accept = tokio::spawn(server.clone().accept(listener));
         *running = Some(Running { server, accept });
     }
+    let firewall = firewall(data.join("livekit"), ask && !asked).await;
     let server = &running.as_ref().ok_or("O servidor não iniciou.")?.server;
     let address = |ip: Ipv4Addr| format!("http://{ip}:{}", server.port);
     Ok(Info {
@@ -695,6 +723,7 @@ pub async fn local_server_start<R: Runtime>(
                 url: address(ip),
             })
             .collect(),
+        firewall,
     })
 }
 

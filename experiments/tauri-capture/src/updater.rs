@@ -182,8 +182,13 @@ fn checksum_matches(bytes: &[u8], expected: &str) -> bool {
         && format!("{:x}", Sha256::digest(bytes)).eq_ignore_ascii_case(expected)
 }
 
-fn quote_powershell(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', "''"))
+pub fn quote_powershell(path: &Path) -> String {
+    let mut text = path.to_string_lossy().into_owned();
+    // O PowerShell também fecha a string com aspas tipográficas.
+    for quote in ["'", "\u{2018}", "\u{2019}", "\u{201a}", "\u{201b}"] {
+        text = text.replace(quote, &quote.repeat(2));
+    }
+    format!("'{text}'")
 }
 
 #[cfg(test)]

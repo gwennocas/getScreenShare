@@ -1596,7 +1596,7 @@ function init(importedSettings) {
       option: $('st-local-option'), toggle: $('st-local'), panel: $('st-local-panel'), status: $('st-local-status'),
       ready: $('st-local-ready'), network: $('st-local-network'), code: $('st-local-code'), copy: $('st-local-copy'),
       port: $('st-local-port'), hosted: $('st-server-fields'),
-      tailscale: $('st-tailscale'), tailscaleOpen: $('st-tailscale-open'),
+      tailscale: $('st-tailscale'), tailscaleOpen: $('st-tailscale-open'), firewall: $('st-local-firewall'),
     },
     getSettings,
     saveSettings,
