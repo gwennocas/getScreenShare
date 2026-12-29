@@ -1,5 +1,5 @@
 // Servidor local (experimental): a sala roda no computador de quem convida. Só o
-// app do Linux sabe ligá-lo, mas qualquer um entra pelo convite.
+// app Tauri sabe ligá-lo, mas qualquer um entra pelo convite.
 
 /** Um link só: no navegador abre o visualizador, no aplicativo é colado. */
 function inviteLink(serverUrl, accessCode, room) {

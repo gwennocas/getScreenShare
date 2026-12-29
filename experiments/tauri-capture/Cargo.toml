@@ -15,30 +15,29 @@ png = "0.17"
 semver = "1"
 sha2 = "0.10"
 tempfile = "3"
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+base64 = "0.22"
+hmac = "0.12"
+httparse = "1"
+if-addrs = "0.13"
+rand = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-base64 = "0.22"
 ashpd = { version = "0.14.3", default-features = false, features = ["tokio", "screencast"] }
 futures-util = { version = "0.3", default-features = false }
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 gstreamer-video = "0.25"
 gtk = "0.18"
-hmac = "0.12"
-httparse = "1"
-if-addrs = "0.13"
 pipewire = "0.10.1"
-rand = "0.9"
-tokio = { version = "1", features = ["io-util", "net", "rt"] }
 tauri-plugin-webrtc = { path = "vendor/tauri-plugin-webrtc", default-features = false, features = ["turn-tls-ring"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 tokio = { version = "1", features = ["macros"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_Security", "Win32_Security_Cryptography", "Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Variant", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Security", "Win32_Security_Cryptography", "Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Variant", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

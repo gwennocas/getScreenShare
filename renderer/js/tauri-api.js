@@ -38,6 +38,11 @@ if (!window.api && window.__TAURI__) {
   void currentWindow.onResized(() => { void syncMaximizeButton(); });
 
   window.api = {
+    localServer: {
+      start: () => invoke('local_server_start'),
+      stop: () => invoke('local_server_stop'),
+      onProgress: (callback) => listen('local-server-progress', ({ payload }) => callback(payload)),
+    },
     paintWindow: (style) => invoke('paint_window', { style }),
     copyRoomName: (roomName) => navigator.clipboard.writeText(roomName),
     listSources: () => invoke('list_sources'),

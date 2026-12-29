@@ -13,6 +13,7 @@ mod instance;
 mod legacy_settings;
 #[cfg(target_os = "linux")]
 mod linux;
+mod local;
 mod updater;
 
 #[cfg(windows)]
@@ -706,8 +707,7 @@ fn main() {
     let builder = builder
         .plugin(tauri_plugin_webrtc::init())
         .manage(linux::Media::default())
-        .manage(linux::server::LocalServer::default())
-        .on_page_load(|webview, payload| {
+                .on_page_load(|webview, payload| {
             // Uma página recarregada perde as faixas; a captura não pode ficar.
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 linux::release_all(webview.app_handle());
@@ -717,6 +717,7 @@ fn main() {
     linux::warm_up();
 
     builder
+        .manage(local::server::LocalServer::default())
         .manage(std::sync::Mutex::new(UpdateState::default()))
         .setup(setup_tray)
         .invoke_handler(tauri::generate_handler![
@@ -739,10 +740,8 @@ fn main() {
             linux::native_audio_start,
             #[cfg(target_os = "linux")]
             linux::native_source_stop,
-            #[cfg(target_os = "linux")]
-            linux::server::local_server_start,
-            #[cfg(target_os = "linux")]
-            linux::server::local_server_stop,
+            local::server::local_server_start,
+            local::server::local_server_stop,
             get_app_info,
             get_gpu_status,
             open_gpu_diagnostics,

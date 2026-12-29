@@ -13,7 +13,7 @@ No Linux, o navegador embutido desenha só a interface. O resto é nativo:
 | Vídeo | GStreamer: VA-API, NVENC ou processador (`encoder.rs`) |
 | Áudio do computador | Cada programa ligado direto no PipeWire, menos os de voz (`audio.rs`) |
 | WebRTC | Motor em Rust, embutido e alterado em [`vendor/`](vendor/README.md) |
-| Servidor local | LiveKit e tokens no próprio computador (`livekit.rs`, `server.rs`) |
+| Servidor local | LiveKit e tokens no próprio computador (`src/local/`), igual no Windows |
 
 ## Desenvolvimento
 
