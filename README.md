@@ -100,6 +100,14 @@ O servidor recusa nomes de sala fora do padrão e limita cada endereço a 30 ped
 
 Abra o endereço do servidor no navegador do telefone e entre com o nome da sala e o código de acesso. Dá para assistir, ouvir e usar o chat; o token do celular não permite transmitir. A página busca o cliente do LiveKit no jsDelivr, então o telefone precisa de internet.
 
+## App Android
+
+A pasta `android/` tem um app para assistir às telas da sala e transmitir a tela do celular (Android 8 ou mais novo, arm64). É Kotlin nativo porque a captura de tela do Android (MediaProjection) e o SDK do LiveKit são Java/Kotlin, e o navegador do celular não consegue transmitir.
+
+Cole o convite da sala no campo do servidor, ou informe o endereço, o código e a sala. Ainda não há chat nem envio do som do celular. O app não pede microfone e toca o som como mídia comum, então não disputa o áudio com uma ligação.
+
+O APK de teste é gerado pelo workflow **Android** (aba Actions). Para compilar no computador: JDK 17, Android SDK 35 e Gradle 8.9, depois `gradle -p android assembleDebug`.
+
 ## Gerar o instalador
 
 Rode `npm run tauri:build` no Windows para gerar o instalador NSIS. No Linux, `npm run dist:linux` gera o AppImage Electron estável em `dist/`; `npm run tauri:linux:build` gera um pacote `.deb` experimental para validar a shell Tauri. Depois de instalar, configure a URL do servidor de tokens e o código de acesso. Nenhum arquivo `.env` é necessário no computador de quem usa o app.
