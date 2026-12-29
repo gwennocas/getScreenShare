@@ -1,0 +1,9 @@
+<resources>
+    <!-- Cores do estilo Trilha escuro (renderer/style.css). -->
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#12201d</item>
+        <item name="android:colorAccent">#ffa366</item>
+        <item name="android:textColorPrimary">#eef3ea</item>
+        <item name="android:textColorHint">#8ea399</item>
+    </style>
+</resources>
