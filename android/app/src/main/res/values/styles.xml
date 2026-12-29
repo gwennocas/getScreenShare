@@ -1,9 +1,28 @@
 <resources>
-    <!-- Cores do estilo Trilha escuro (renderer/style.css). -->
-    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+    <!-- Só o que o Android desenha sozinho (cursor, diálogo). As cores das telas estão em Theme.kt. -->
+    <style name="Trilha" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#12201d</item>
+        <item name="android:colorBackground">#172925</item>
         <item name="android:colorAccent">#ffa366</item>
-        <item name="android:textColorPrimary">#eef3ea</item>
-        <item name="android:textColorHint">#8ea399</item>
+    </style>
+    <style name="TrilhaClara" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#e7eee2</item>
+        <item name="android:colorBackground">#f1f5ec</item>
+        <item name="android:colorAccent">#b04213</item>
+    </style>
+    <style name="Catppuccin" parent="Trilha">
+        <item name="android:windowBackground">#1e1e2e</item>
+        <item name="android:colorBackground">#181825</item>
+        <item name="android:colorAccent">#cba6f7</item>
+    </style>
+    <style name="Gruvbox" parent="Trilha">
+        <item name="android:windowBackground">#282828</item>
+        <item name="android:colorBackground">#1d2021</item>
+        <item name="android:colorAccent">#fe8019</item>
+    </style>
+    <style name="Gruber" parent="Trilha">
+        <item name="android:windowBackground">#181818</item>
+        <item name="android:colorBackground">#282828</item>
+        <item name="android:colorAccent">#ffdd33</item>
     </style>
 </resources>

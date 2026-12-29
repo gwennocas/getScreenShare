@@ -1,7 +1,13 @@
 package com.gwennocas.getscreenshare
 
 import android.content.Context
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.text.InputType
@@ -17,6 +23,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import io.livekit.android.AudioOptions
 import io.livekit.android.AudioType
@@ -49,6 +56,10 @@ class MainActivity : ComponentActivity() {
     private var sharing = false
     private val tiles = mutableMapOf<String, Tile>()
 
+    private lateinit var palette: Palette
+    private lateinit var fonts: Fonts
+    private lateinit var liveBadge: TextView
+    private lateinit var emptyState: TextView
     private lateinit var lobby: View
     private lateinit var roomView: View
     private lateinit var nameField: EditText
@@ -67,25 +78,55 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         val prefs = getPreferences(Context.MODE_PRIVATE)
-
-        nameField = field("Seu nome", prefs.getString("name", ""))
-        serverField = field("Endereço do servidor ou convite", prefs.getString("server", ""))
-        codeField = field("Código de acesso", prefs.getString("code", ""))
-        codeField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        roomField = field("Sala", prefs.getString("room", ""))
-        joinButton = button("Entrar") { join() }
-        error = TextView(this).apply { setTextColor(0xffffa79d.toInt()) }
-        lobby = ScrollView(this).apply {
-            addView(column(nameField, serverField, codeField, roomField, joinButton, error))
+        palette = paletteFor(this, prefs.getString("theme", null))
+        setTheme(palette.style)
+        super.onCreate(savedInstanceState)
+        fonts = Fonts(this, palette)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = palette.id == "claro"
+            isAppearanceLightNavigationBars = palette.id == "claro"
         }
 
-        status = TextView(this)
-        shareButton = button("Transmitir tela") { toggleShare() }
-        tileList = column()
-        roomView = column(status, shareButton, button("Sair") { leave() }).apply {
-            addView(ScrollView(context).apply { addView(tileList) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        nameField = field("Como te chamam?", prefs.getString("name", ""))
+        serverField = field("Cole o convite aqui", prefs.getString("server", ""))
+        codeField = field("Vem junto no convite", prefs.getString("code", ""))
+        codeField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        codeField.typeface = fonts.ui
+        roomField = field("Nome da sala", prefs.getString("room", ""))
+        joinButton = button("Entrar na sala", palette.accent, palette.onAccent) { join() }
+        error = label("", 14f, palette.error)
+        lobby = ScrollView(this).apply {
+            isFillViewport = true
+            addView(column(
+                label("Distância é só um detalhe", 14f, palette.eyebrow, fonts.strong),
+                label("Sua tela.\nTodo mundo junto.", 34f, palette.heading, fonts.display),
+                label("Um jogo, um filme ou só uma ideia.", 16f, palette.muted).spaced(20),
+                caption("Seu nome"), nameField.named("Seu nome"),
+                caption("Servidor ou convite"), serverField.named("Servidor ou convite"),
+                caption("Código de acesso"), codeField.named("Código de acesso"),
+                caption("Sala"), roomField.named("Sala"),
+                error,
+                joinButton.spaced(8),
+                button("Aparência: ${palette.label}", null, palette.muted) { pickTheme() },
+            ))
+        }
+
+        status = label("", 22f, palette.heading, fonts.display)
+        liveBadge = label("● ao vivo", 14f, palette.live, fonts.strong).apply { visibility = View.GONE }
+        shareButton = button("Transmitir tela", palette.accent, palette.onAccent) { toggleShare() }
+        emptyState = label("Ninguém transmitindo ainda.\nA tela dos outros aparece aqui.", 15f, palette.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(48), 0, dp(48))
+        }
+        tileList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        roomView = column(status, liveBadge).apply {
+            addView(
+                ScrollView(context).apply { addView(column(emptyState, tileList).apply { setPadding(0, 0, 0, 0) }) },
+                LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f),
+            )
+            addView(shareButton, rowParams(8))
+            addView(button("Sair da sala", null, palette.text) { leave() }, rowParams(8))
             visibility = View.GONE
         }
 
@@ -142,14 +183,14 @@ class MainActivity : ComponentActivity() {
                 next.connect(url, token)
                 lobby.visibility = View.GONE
                 roomView.visibility = View.VISIBLE
-                status.text = "Sala $roomName"
+                status.text = roomName
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } catch (e: Exception) {
                 close()
                 error.text = e.message ?: "Não foi possível entrar na sala."
             } finally {
                 joinButton.isEnabled = true
-                joinButton.text = "Entrar"
+                joinButton.text = "Entrar na sala"
             }
         }
     }
@@ -220,9 +261,12 @@ class MainActivity : ComponentActivity() {
         val renderer = TextureViewRenderer(this)
         current.initVideoRenderer(renderer)
         track.addRenderer(renderer)
-        val tile = column(TextView(this).apply { text = person })
+        val tile = column(label(person, 14f, palette.text, fonts.strong)).apply {
+            background = box(palette.surface, palette.line)
+        }
         tile.addView(renderer, MATCH_PARENT, (resources.displayMetrics.widthPixels * 9 / 16))
-        tileList.addView(tile)
+        tileList.addView(tile, rowParams(12))
+        emptyState.visibility = View.GONE
         tiles[id] = Tile(tile, renderer, track)
     }
 
@@ -231,6 +275,7 @@ class MainActivity : ComponentActivity() {
         tile.track.removeRenderer(tile.renderer)
         tile.renderer.release()
         tileList.removeView(tile.view)
+        if (tiles.isEmpty()) emptyState.visibility = View.VISIBLE
     }
 
     private fun toggleShare() {
@@ -246,8 +291,7 @@ class MainActivity : ComponentActivity() {
                 // onStop: a pessoa parou pelo aviso do próprio Android.
                 val params = ScreenCaptureParams(permission, onStop = { runOnUiThread { stopShare() } })
                 check(current.localParticipant.setScreenShareEnabled(true, params)) { "recusado" }
-                sharing = true
-                shareButton.text = "Parar transmissão"
+                showSharing(true)
             } catch (e: Exception) {
                 status.text = "Não foi possível transmitir: ${e.message}"
             }
@@ -256,8 +300,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stopShare() {
         val current = room ?: return
-        sharing = false
-        shareButton.text = "Transmitir tela"
+        showSharing(false)
         lifecycleScope.launch { current.localParticipant.setScreenShareEnabled(false) }
     }
 
@@ -273,30 +316,101 @@ class MainActivity : ComponentActivity() {
         tiles.keys.toList().forEach(::removeTile)
         current.disconnect()
         current.release()
-        sharing = false
-        shareButton.text = "Transmitir tela"
+        showSharing(false)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         roomView.visibility = View.GONE
         lobby.visibility = View.VISIBLE
     }
 
+    private fun showSharing(on: Boolean) {
+        sharing = on
+        liveBadge.visibility = if (on) View.VISIBLE else View.GONE
+        shareButton.text = if (on) "Parar transmissão" else "Transmitir tela"
+        paint(shareButton, if (on) palette.danger else palette.accent, if (on) palette.onDanger else palette.onAccent)
+    }
+
+    // Só na entrada: recriar a tela dentro da sala derrubaria a transmissão.
+    private fun pickTheme() {
+        val ids = listOf("sistema") + PALETTES.map { it.id }
+        val labels = listOf("Seguir o sistema") + PALETTES.map { it.label }
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        AlertDialog.Builder(this)
+            .setTitle("Aparência")
+            .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(prefs.getString("theme", "sistema"))) { dialog, i ->
+                prefs.edit()
+                    .putString("theme", ids[i])
+                    .putString("name", nameField.text.toString()).putString("server", serverField.text.toString())
+                    .putString("code", codeField.text.toString()).putString("room", roomField.text.toString())
+                    .apply()
+                dialog.dismiss()
+                recreate()
+            }
+            .show()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun rowParams(top: Int) =
+        LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    private fun <T : View> T.spaced(bottom: Int) = apply {
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(bottom) }
+    }
+
+    private fun box(fill: Int, line: Int) = GradientDrawable().apply {
+        setColor(fill)
+        setStroke(dp(1), line)
+        cornerRadius = dp(palette.round).toFloat()
+    }
+
     private fun column(vararg views: View) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        setPadding(pad, pad, pad, pad)
-        views.forEach { addView(it, MATCH_PARENT, WRAP_CONTENT) }
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        views.forEach { addView(it, it.layoutParams ?: LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
     }
+
+    private fun label(value: String, size: Float, color: Int, font: Typeface = fonts.ui) = TextView(this).apply {
+        text = value
+        textSize = size
+        typeface = font
+        setTextColor(color)
+    }
+
+    private fun caption(value: String) = label(value, 13f, palette.muted).apply { setPadding(0, dp(12), 0, dp(6)) }
+
+    private fun EditText.named(name: String) = apply { id = View.generateViewId(); contentDescription = name }
 
     private fun field(label: String, value: String?) = EditText(this).apply {
         hint = label
-        contentDescription = label
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         setText(value)
+        textSize = 16f
+        typeface = fonts.ui
+        setTextColor(palette.text)
+        setHintTextColor(palette.muted)
+        background = box(palette.surface, palette.line)
+        minHeight = dp(48)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
     }
 
-    private fun button(label: String, action: () -> Unit) = Button(this).apply {
+    private fun button(label: String, fill: Int?, color: Int, action: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
+        textSize = 16f
+        typeface = fonts.strong
+        stateListAnimator = null
+        minHeight = dp(48)
+        paint(this, fill, color)
         setOnClickListener { action() }
+    }
+
+    /** Sem `fill`, o botão é só o contorno. */
+    private fun paint(button: Button, fill: Int?, color: Int) {
+        button.setTextColor(color)
+        button.background = RippleDrawable(
+            ColorStateList.valueOf(color and 0x33ffffff),
+            box(fill ?: 0, fill ?: palette.line),
+            null,
+        )
     }
 }

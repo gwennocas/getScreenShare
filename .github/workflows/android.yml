@@ -3,9 +3,9 @@ name: Android
 on:
   push:
     branches: [claude/android]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'renderer/fonts/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'renderer/fonts/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,9 +23,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      # As fontes do desktop estão em woff2, que o Android não lê.
+      - run: |
+          sudo apt-get update && sudo apt-get install -y woff2
+          mkdir -p android/app/src/main/assets/fonts
+          cp renderer/fonts/*.woff2 renderer/fonts/LICENCAS.txt android/app/src/main/assets/fonts/
+          cd android/app/src/main/assets/fonts
+          for font in *.woff2; do woff2_decompress "$font"; rm "$font"; done
+      # shortcut: APK de teste; a chave de depuração fica no cache para atualizar
+      # por cima. Para publicar, criar uma chave fixa como segredo.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore
       - run: gradle -p android testDebugUnitTest assembleDebug
-      # shortcut: APK de teste, assinado com a chave de depuração de cada execução;
-      # para atualizar por cima e publicar, criar uma chave fixa como segredo.
       - uses: actions/upload-artifact@v4
         with:
           name: getScreenShare-android
