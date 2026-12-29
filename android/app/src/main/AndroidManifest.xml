@@ -12,7 +12,7 @@
         android:allowBackup="false"
         android:icon="@drawable/icon"
         android:label="getScreenShare"
-        android:theme="@style/Tema"
+        android:theme="@style/Trilha"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

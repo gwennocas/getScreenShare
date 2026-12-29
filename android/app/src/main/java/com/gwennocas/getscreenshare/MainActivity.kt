@@ -199,8 +199,8 @@ class MainActivity : ComponentActivity() {
         applicationContext,
         RoomOptions(
             screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
-                videoEncoding = VideoEncoding(maxBitrate = 4_000_000, maxFps = 30),
-                simulcast = false,
+                videoEncoding = VideoEncoding(maxBitrate = 10_000_000, maxFps = 30),
+                simulcast = false, // o WebRTC baixa sozinho se a rede não aguentar
                 videoCodec = VideoCodec.H264.codecName, // codificado na placa de vídeo
             ),
         ),
