@@ -51,8 +51,9 @@ fun paletteFor(context: Context, id: String?): Palette {
 
 /** As fontes do desktop; o CI as converte para assets (android.yml). Sem elas, a do sistema. */
 class Fonts(context: Context, palette: Palette) {
+    private val assets = context.assets
     private fun load(file: String, fallback: Typeface, weight: Int? = null): Typeface = runCatching {
-        Typeface.Builder(context.assets, "fonts/$file.ttf")
+        Typeface.Builder(assets, "fonts/$file.ttf")
             .apply { if (weight != null) setFontVariationSettings("'wght' $weight") }
             .build()
     }.getOrNull() ?: fallback
