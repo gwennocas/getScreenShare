@@ -19,6 +19,18 @@ function readInvite(text) {
   };
 }
 
+/** Endereço da Tailscale: 100.64.0.0/10 ou nome *.ts.net. */
+function isTailscaleUrl(serverUrl) {
+  return /^https?:\/\/(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[^/:]+\.ts\.net)([:/]|$)/.test(serverUrl);
+}
+
+// O que dizer a quem convida, conforme o estado da Tailscale.
+const TAILSCALE = {
+  missing: ['Para amigos fora da sua rede, instale o Tailscale e entre com sua conta (pode ser a do Google).', 'Instalar o Tailscale'],
+  off: ['O Tailscale está instalado, mas desconectado. Abra-o e entre na sua conta para convidar quem está longe.', ''],
+  on: ['Amigo de fora da sua rede: ele instala o Tailscale, e você compartilha este computador com ele em "Share".', 'Compartilhar este computador'],
+};
+
 /** Liga as peças da tela ao servidor. `getRoom` diz a sala que vai no convite. */
 function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy }) {
   let info = null;
@@ -49,6 +61,16 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
     else say('Este computador não está em nenhuma rede. A sala só funciona aqui.', 'error');
   }
 
+  async function showTailscale() {
+    if (!api.tailscale) return;
+    const state = await api.tailscale();
+    const [text, label] = TAILSCALE[state];
+    els.tailscale.textContent = text;
+    els.tailscaleOpen.textContent = label;
+    els.tailscaleOpen.hidden = !label;
+    els.tailscaleOpen.onclick = () => api.openTailscale(state === 'on');
+  }
+
   /** Liga, ou só atualiza os endereços se já estiver ligado. */
   async function start() {
     const mine = ++attempt;
@@ -56,7 +78,7 @@ function createLocalServer({ api, els, getSettings, saveSettings, getRoom, copy 
     render();
     try {
       const started = await api.start();
-      if (mine === attempt && isOn()) { info = started; render(); }
+      if (mine === attempt && isOn()) { info = started; render(); await showTailscale(); }
       return started;
     } catch (err) {
       if (mine === attempt) { info = null; render(); say(String(err?.message || err), 'error'); }

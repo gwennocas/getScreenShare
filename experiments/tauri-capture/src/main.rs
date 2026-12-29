@@ -742,6 +742,8 @@ fn main() {
             linux::native_source_stop,
             local::server::local_server_start,
             local::server::local_server_stop,
+            local::server::tailscale_status,
+            local::server::tailscale_open,
             get_app_info,
             get_gpu_status,
             open_gpu_diagnostics,

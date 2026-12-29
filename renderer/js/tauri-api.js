@@ -41,6 +41,8 @@ if (!window.api && window.__TAURI__) {
     localServer: {
       start: () => invoke('local_server_start'),
       stop: () => invoke('local_server_stop'),
+      tailscale: () => invoke('tailscale_status'),
+      openTailscale: (share) => invoke('tailscale_open', { share }),
       onProgress: (callback) => listen('local-server-progress', ({ payload }) => callback(payload)),
     },
     paintWindow: (style) => invoke('paint_window', { style }),

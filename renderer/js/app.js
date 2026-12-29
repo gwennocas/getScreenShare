@@ -1438,6 +1438,17 @@ function acceptInvite({ serverUrl, accessCode, room: roomName }) {
     els.room.dispatchEvent(new Event('input', { bubbles: true }));
   }
   toast('Convite aceito. É só entrar na sala.', { kind: 'ok' });
+  if (isTailscaleUrl(serverUrl)) void warnWithoutTailscale();
+}
+
+/** O convite é de Tailscale: sem ela ligada a sala não abre. */
+async function warnWithoutTailscale() {
+  const state = await window.api.localServer?.tailscale();
+  if (!state || state === 'on') return;
+  toast(state === 'off'
+    ? 'Este convite usa o Tailscale: abra-o e entre na sua conta antes de entrar na sala.'
+    : 'Este convite usa o Tailscale: instale em tailscale.com/download, entre na sua conta e aceite o compartilhamento de quem convidou.',
+  { kind: 'error', sticky: true });
 }
 
 async function copyInvite(link) {
@@ -1585,6 +1596,7 @@ function init(importedSettings) {
       option: $('st-local-option'), toggle: $('st-local'), panel: $('st-local-panel'), status: $('st-local-status'),
       ready: $('st-local-ready'), network: $('st-local-network'), code: $('st-local-code'), copy: $('st-local-copy'),
       port: $('st-local-port'), hosted: $('st-server-fields'),
+      tailscale: $('st-tailscale'), tailscaleOpen: $('st-tailscale-open'),
     },
     getSettings,
     saveSettings,

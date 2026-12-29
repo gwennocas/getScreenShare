@@ -110,7 +110,7 @@ fn label(interface: &str, ip: Ipv4Addr) -> &'static str {
     }
 }
 
-/// As redes úteis, a local primeiro, e o nome das interfaces a ignorar.
+/// As redes úteis, a Tailscale primeiro (chega de qualquer lugar), e o nome das interfaces a ignorar.
 fn networks() -> (Vec<Network>, Vec<String>) {
     let (mut networks, mut ignored) = (Vec::new(), Vec::new());
     for interface in if_addrs::get_if_addrs().unwrap_or_default() {
@@ -123,9 +123,43 @@ fn networks() -> (Vec<Network>, Vec<String>) {
             }
         }
     }
-    networks.sort_by_key(|network| network.label != "Rede local");
+    networks.sort_by_key(|network| (network.label != "Tailscale", network.label != "Rede local"));
     ignored.dedup();
     (networks, ignored)
+}
+
+// ---------------------------------------------------------------- Tailscale
+
+/// "on" (conectado), "off" (só instalado) ou "missing".
+#[tauri::command]
+pub fn tailscale_status() -> &'static str {
+    if networks().0.iter().any(|network| network.label == "Tailscale") {
+        return "on";
+    }
+    #[cfg(windows)]
+    let installed = std::env::var_os("ProgramFiles")
+        .is_some_and(|dir| std::path::Path::new(&dir).join(r"Tailscale\tailscale.exe").exists());
+    #[cfg(not(windows))]
+    let installed = ["/usr/bin/tailscale", "/run/current-system/sw/bin/tailscale"]
+        .iter()
+        .any(|path| std::path::Path::new(path).exists());
+    if installed { "off" } else { "missing" }
+}
+
+/// Abre no navegador o download ou a lista de computadores. Só endereços fixos.
+#[tauri::command]
+pub fn tailscale_open(share: bool) -> Result<(), String> {
+    let url = if share {
+        "https://login.tailscale.com/admin/machines"
+    } else {
+        "https://tailscale.com/download"
+    };
+    let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener)
+        .arg(url)
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("Não foi possível abrir o navegador: {error}"))
 }
 
 // ---------------------------------------------------------------- HTTP
