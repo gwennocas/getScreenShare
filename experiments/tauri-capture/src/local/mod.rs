@@ -1,5 +1,7 @@
 //! Servidor local: este computador como servidor da sala, no Windows e no Linux.
 
+#[cfg(windows)]
+mod firewall;
 mod livekit;
 pub mod server;
 

@@ -21,7 +21,7 @@ function element() {
 }
 
 function load(api, settings = {}) {
-  const els = Object.fromEntries(['option', 'toggle', 'panel', 'status', 'ready', 'network', 'code', 'copy', 'port', 'hosted']
+  const els = Object.fromEntries(['option', 'toggle', 'panel', 'status', 'ready', 'network', 'code', 'copy', 'port', 'hosted', 'firewall']
     .map((name) => [name, element()]));
   const copied = [];
   const state = { localServer: false, localServerNetwork: '', serverUrl: 'https://tokens.exemplo', accessCode: 'x', ...settings };
@@ -122,4 +122,19 @@ test('reconhece convites que passam pela Tailscale', () => {
   for (const url of ['http://100.63.0.1:8787', 'http://100.128.0.1', 'http://192.168.0.2:8787', 'https://tokens.exemplo']) {
     assert.equal(context.check(url), false, url);
   }
+});
+
+test('só pede o firewall quando a pessoa liga a opção ou clica no botão', async () => {
+  const asked = [];
+  const api = {
+    onProgress() {}, stop: async () => {},
+    start: async (ask) => { asked.push(ask); return { url: 'http://127.0.0.1:8787', code: 'a', networks: [], firewall: false }; },
+  };
+  const { server, els } = load(api);
+  els.toggle.checked = true;
+  await els.toggle.fire('change');
+  await server.refresh();
+  await els.firewall.fire('click');
+  assert.deepEqual(asked, [true, false, true]);
+  assert.equal(els.firewall.hidden, false);
 });

@@ -39,7 +39,7 @@ if (!window.api && window.__TAURI__) {
 
   window.api = {
     localServer: {
-      start: () => invoke('local_server_start'),
+      start: (ask) => invoke('local_server_start', { ask }),
       stop: () => invoke('local_server_stop'),
       tailscale: () => invoke('tailscale_status'),
       openTailscale: (share) => invoke('tailscale_open', { share }),
