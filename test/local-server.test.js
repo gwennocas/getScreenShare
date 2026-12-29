@@ -112,3 +112,14 @@ test('a página do celular trava a mesma versão do LiveKit que o app embute', (
   const library = readFileSync(join(__dirname, '../node_modules/livekit-client/dist/livekit-client.umd.js'));
   assert.equal(createHash('sha384').update(library).digest('base64'), expected);
 });
+
+test('reconhece convites que passam pela Tailscale', () => {
+  const context = {};
+  runInNewContext(`${read('renderer/js/local-server.js')}\nthis.check = isTailscaleUrl;`, context);
+  for (const url of ['http://100.64.0.1:8787', 'http://100.127.9.9:8787', 'http://pc.rede.ts.net:8787']) {
+    assert.equal(context.check(url), true, url);
+  }
+  for (const url of ['http://100.63.0.1:8787', 'http://100.128.0.1', 'http://192.168.0.2:8787', 'https://tokens.exemplo']) {
+    assert.equal(context.check(url), false, url);
+  }
+});
