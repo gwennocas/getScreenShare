@@ -6,10 +6,8 @@ mod camera;
 mod capture;
 pub mod desktop;
 mod encoder;
-mod livekit;
 mod pacing;
 mod portal;
-pub mod server;
 
 use audio::SystemAudio;
 use camera::Camera;
@@ -63,11 +61,7 @@ fn media_time(at: Instant) -> Duration {
     at.saturating_duration_since(*START.get_or_init(Instant::now))
 }
 
-/// `GETSCREENSHARE_DEBUG=1` escreve no terminal o que a transmissão está fazendo.
-fn debug() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("GETSCREENSHARE_DEBUG").is_some())
-}
+use crate::local::debug;
 
 /// Capturas que ainda não soltaram o PipeWire e a placa de vídeo.
 static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());

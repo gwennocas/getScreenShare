@@ -81,11 +81,11 @@ Para o Render, este projeto inclui o `render.yaml`: envie o repositório para o 
 
 ### No seu próprio computador (experimental)
 
-No cliente Tauri para Linux, ligue **Usar este computador como servidor** em Configurações. Nada fica publicado na internet: o app roda o LiveKit e assina os acessos na sua máquina. Na primeira vez ele baixa o LiveKit oficial (cerca de 21 MB, licença Apache 2.0) e confere o arquivo antes de usar.
+No Windows (instalador Tauri) e no cliente Tauri para Linux, ligue **Usar este computador como servidor** em Configurações. Nada fica publicado na internet: o app roda o LiveKit e assina os acessos na sua máquina. Na primeira vez ele baixa o LiveKit oficial (cerca de 21 MB, licença Apache 2.0) e confere o arquivo antes de usar.
 
 Clique em **Copiar convite** e mande o link. Quem recebe abre no navegador, no computador ou no celular, ou cola no campo da sala do app. Para o app aceitar o convite, a pessoa precisa desta versão ou de uma mais nova.
 
-- Na mesma rede, basta o convite. Se ele não abrir, libere no firewall as portas 8787 (TCP) e 7882 (UDP).
+- Na mesma rede, basta o convite. Se ele não abrir, libere no firewall as portas 8787 (TCP) e 7882 (UDP). No Windows, aceite o aviso do firewall quando ele aparecer.
 - De fora, use uma VPN como a Tailscale nos dois lados e escolha essa rede antes de copiar o convite. A conexão da página é HTTP comum, então não abra as portas direto para a internet.
 - Seu computador envia o vídeo para cada pessoa que assiste. Com 8 Mb/s e quatro pessoas, são 32 Mb/s de envio.
 - A sala acaba quando você fecha o app. Desligar a opção troca o código, e os convites antigos param de valer.

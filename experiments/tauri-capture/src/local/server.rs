@@ -5,8 +5,8 @@
 //! As regras dos tokens são as mesmas de `server/app.js`.
 
 use super::{
-    desktop,
     livekit::{self, LiveKit},
+    secrets,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64, Engine};
 use hmac::{Hmac, Mac};
@@ -82,19 +82,28 @@ struct Network {
 }
 
 /// Interfaces de contêineres e máquinas virtuais, que não levam a ninguém.
-const VIRTUAL: [&str; 11] = [
+const VIRTUAL: [&str; 15] = [
+    "vEthernet (WSL",
+    "vEthernet (Default Switch",
+    "VirtualBox",
+    "VMware",
     "docker", "br-", "veth", "virbr", "vnet", "lxc", "lxdbr", "podman", "vboxnet", "vmnet",
     "waydroid",
 ];
 
 fn label(interface: &str, ip: Ipv4Addr) -> &'static str {
+    // No Windows os nomes vêm como "Tailscale" ou "ZeroTier One [...]".
+    let interface = interface.to_lowercase();
     let named = |prefixes: &[&str]| prefixes.iter().any(|p| interface.starts_with(p));
     let [a, b, ..] = ip.octets();
     if named(&["tailscale"]) {
         "Tailscale"
-    } else if named(&["zt"]) {
+    } else if named(&["zt", "zerotier"]) {
         "ZeroTier"
-    } else if named(&["tun", "tap", "wg", "ppp"]) || (a == 100 && (64..128).contains(&b)) {
+    } else if named(&["tun", "tap", "wg", "ppp"])
+        || interface.contains("vpn")
+        || (a == 100 && (64..128).contains(&b))
+    {
         "VPN"
     } else {
         "Rede local"
@@ -618,11 +627,11 @@ pub async fn local_server_start<R: Runtime>(
             local.stops.load(Ordering::SeqCst) == stops
         })
         .await?;
-        let code = match desktop::load_secret(&config, desktop::LOCAL_CODE) {
+        let code = match secrets::load_secret(&config, secrets::LOCAL_CODE) {
             Some(code) => code,
             None => {
                 let code = new_code();
-                desktop::save_secret(&config, desktop::LOCAL_CODE, &code)
+                secrets::save_secret(&config, secrets::LOCAL_CODE, &code)
                     .map_err(|e| format!("Não foi possível guardar o código de acesso. {e}"))?;
                 code
             }
@@ -668,7 +677,7 @@ pub async fn local_server_stop<R: Runtime>(
         *server.livekit.lock().await = None;
     }
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    desktop::save_secret(&config, desktop::LOCAL_CODE, "").map_err(|e| e.to_string())
+    secrets::save_secret(&config, secrets::LOCAL_CODE, "").map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -756,6 +765,10 @@ mod tests {
         assert_eq!(label("wg0", [10, 1, 1, 1].into()), "VPN");
         assert_eq!(label("minha-vpn", [100, 64, 0, 1].into()), "VPN");
         assert_eq!(label("eth0", [100, 20, 0, 1].into()), "Rede local");
+        assert_eq!(label("Tailscale", [10, 1, 1, 1].into()), "Tailscale");
+        assert_eq!(label("ZeroTier One [abc]", [10, 1, 1, 1].into()), "ZeroTier");
+        assert_eq!(label("Radmin VPN", [26, 1, 1, 1].into()), "VPN");
+        assert_eq!(label("Wi-Fi", [192, 168, 0, 2].into()), "Rede local");
     }
 
     #[tokio::test]
